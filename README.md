@@ -12,36 +12,16 @@ Wall 공통 번들은 Europa CCVM 템플릿의 실파일과 승인된 `org`·`gf
 
 ## Europa 템플릿에서 공통 번들 만들기
 
-Europa 템플릿에서 GitHub의 최신 도구를 한 번 내려받습니다. Python 3.9 이상, PyYAML, OpenSSL이 필요합니다.
+패키징 입력이 등록된 Europa 템플릿에서 GitHub 도구를 내려받아 실행합니다. Python 3.9 이상, PyYAML, OpenSSL이 필요합니다.
 
 ```bash
 curl -fL https://github.com/stardom3645/ablestack-wall-update/archive/refs/heads/main.tar.gz -o wall-tools.tar.gz &&
   tar -xzf wall-tools.tar.gz &&
-  cd ablestack-wall-update-main
+  cd ablestack-wall-update-main &&
+  ./packaging/build-common-wall.sh
 ```
 
-사내에서 승인한 DB와 설정을 기본 입력 경로인 `/var/tmp/wall-inputs`에 준비합니다. 제품 DB와 TLS 파일은 사내 보관본을 사용합니다.
-
-```text
-/var/tmp/wall-inputs/
-├── common/
-│   ├── grafana_org.db
-│   └── grafana_gfs.db
-├── serving/
-│   ├── wall.crt
-│   └── wall.key
-└── reconfigure-plan.json
-```
-
-`reconfigure-plan.json`에는 템플릿 파일과 제품 DB의 승인 SHA-256을 기록합니다. `serving/`은 별도로 승인한 서버 인증서·키를 사용할 때 필요합니다. [승인 계획 작성](docs/PACKAGING.md)
-
-인자 없이 실행하면 사전 점검, 패키징, 체크섬 검증을 한 번에 실행합니다. 검증을 통과한 결과는 `/var/tmp` 아래에 생성하고 경로를 출력합니다.
-
-```bash
-./packaging/build-common-wall.sh
-```
-
-다른 경로를 사용할 때만 `./packaging/build-common-wall.sh INPUT_DIR OUTPUT_DIR`로 지정합니다. 출력 경로만 기본값을 쓸 경우 두 번째 인자는 생략할 수 있습니다.
+스크립트는 템플릿에 미리 등록된 공용 DB, 인증서와 승인 목록을 자동으로 읽어 사전 점검, 패키징, 체크섬 검증을 수행합니다. 검증을 통과한 번들을 `/var/tmp` 아래에 만들고 경로를 출력합니다. 템플릿 관리자용 [고정 경로와 등록 절차](docs/PACKAGING.md#공통-번들-입력-최초-등록)를 참고합니다.
 
 출력된 번들 디렉터리 전체를 접근이 제한된 사내 저장소로 복사합니다. 아래 번들 경로와 저장소 주소는 실제 값으로 바꿉니다.
 

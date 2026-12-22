@@ -30,6 +30,23 @@ bundle_path=$(./packaging/package-wall.sh build \
 
 공통 번들은 Europa CCVM 템플릿에서 `--release europa --profile wall-reconfigure --common-seed-dir PATH --reconfigure-plan PLAN`으로 생성합니다. `PATH`의 `grafana_org.db`와 `grafana_gfs.db`를 승인 해시로 확인하고, 번들에는 Europa 원본과 Diplo·Europa 적용 대상이 기록됩니다. 적용 시 `--release`는 대상 CCVM의 릴리즈이며 `/etc/os-release`와 대조합니다. 기존 Cockpit 명령을 실행하면 `initDB()` 뒤에 Diplo는 `admin`, Europa는 `ablestack`으로 초기 관리자 로그인 이름을 맞춥니다. 비밀번호, 사용자 ID, 권한과 토큰은 공통 DB에 저장된 값을 사용합니다. 포트와 프로토콜은 대상 CCVM에서 캡처한 값을 사용합니다.
 
+### 공통 번들 입력 최초 등록
+
+템플릿 관리자는 승인된 패키징 입력을 Europa 템플릿의 고정 경로에 등록합니다. 디렉터리는 관리자만 접근하도록 `0700` 권한으로 만들고, DB와 서버 개인 키, 승인 계획은 `0600`으로 관리합니다.
+
+```text
+/usr/share/ablestack/ablestack-wall/tools/wall-package/
+├── common/
+│   ├── grafana_org.db
+│   └── grafana_gfs.db
+├── serving/
+│   ├── wall.crt
+│   └── wall.key
+└── reconfigure-plan.json
+```
+
+`serving/`은 검토한 서버 인증서·키를 별도로 제공하는 템플릿에서 사용합니다. 승인 목록은 템플릿 제품 파일이나 공용 DB를 변경할 때 검토해 갱신합니다. 등록을 마치면 패키징 담당자는 `./packaging/build-common-wall.sh`만 실행하면 됩니다. 별도 입력이나 출력 디렉터리로 시험할 때는 `./packaging/build-common-wall.sh INPUT_DIR OUTPUT_DIR`를 사용합니다.
+
 기존 릴리즈별 번들과 `prepare-diplo-seeds` 명령은 이전 작업과 호환됩니다. 공통 번들을 만들 때는 Diplo용 제품 DB를 별도로 생성할 필요가 없습니다.
 
 HCI 제품 DB의 종합 대시보드와 클러스터 상태 보고서에서 시스템 VM 집계를 갱신하려면 `package-wall.sh prepare-system-vm-seeds --org-db PATH --gfs-db PATH --output-dir NEW_DIR`로 승인된 오프라인 DB의 새 사본을 만듭니다. 두 패널 모두 CCVM과 SCVM의 Prometheus `up`을 사용합니다. 전체는 수집 대상 수, 실행은 정상 스크레이프 수, 정지는 수집 대상에서 정상 스크레이프를 뺀 값입니다. 제품 DB 새 사본의 해시를 `--reconfigure-plan`에 승인한 뒤 `--common-seed-dir NEW_DIR`로 재패키징합니다. GFS 제품 DB와 기존 인증 데이터는 원본 그대로 유지합니다.

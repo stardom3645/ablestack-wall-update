@@ -8,7 +8,12 @@ if (( $# > 2 )); then
 fi
 
 package_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
-input_dir=$(cd -- "${1:-/var/tmp/wall-inputs}" && pwd -P)
+input_dir=${1:-/usr/share/ablestack/ablestack-wall/tools/wall-package}
+if [[ ! -d "$input_dir" ]]; then
+    printf 'Approved Wall package inputs are missing from %s\n' "$input_dir" >&2
+    exit 1
+fi
+input_dir=$(cd -- "$input_dir" && pwd -P)
 output_dir=$(cd -- "${2:-/var/tmp}" && pwd -P)
 inventory=$(mktemp)
 trap 'rm -f -- "$inventory"' EXIT
