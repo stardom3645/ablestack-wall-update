@@ -55,9 +55,14 @@ def require(condition, message):
 def read_site_release(path=Path('/etc/os-release')):
     values = dict(re.findall(r'^([A-Z_]+)=(.*)$', path.read_text(), re.MULTILINE))
     names = ' '.join(values.get(key, '') for key in ('NAME', 'PRETTY_NAME', 'VERSION_CODENAME', 'VERSION')).lower()
-    releases = [release for release in INITIAL_ADMIN if re.search(r'\b' + release + r'\b', names)]
-    require(len(releases) == 1, 'Cannot identify the deployed Wall release from /etc/os-release')
-    return releases[0]
+    releases = {release for release in INITIAL_ADMIN if re.search(r'\b' + release + r'\b', names)}
+    marker = path.parent.parent / WALL.relative_to('/') / 'properties/wall-release'
+    if marker.is_file():
+        release = marker.read_text().strip().lower()
+        require(release in INITIAL_ADMIN, 'Invalid configured Wall release')
+        releases.add(release)
+    require(len(releases) == 1, 'Cannot identify a single deployed Wall release')
+    return releases.pop()
 
 
 def port(value):

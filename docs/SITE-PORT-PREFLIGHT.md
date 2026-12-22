@@ -35,7 +35,7 @@ Grafana seed는 각 릴리즈의 승인된 원본을 사용한다. 번들에 `re
 
 ## `config_wall.py` 입력 연결
 
-[공통 구성 스크립트 패치](../update/config_wall-site-ports.patch)는 `config_wall.py`의 검증된 호출 지점에 적용한다. Europa 공용 Monitor 구조에 기존 Grafana 쿼리 변환이 없으면 같은 `site_ports.py`에서 기존 형식으로 변환한다. 기존 `config` 호출은 인자를 추가하지 않아도 고정 경로의 포트 프로필을 읽는다. 설치된 프로필의 URL로 데이터소스와 플러그인 설정을 갱신하고, Netdive 링크와 경보 안내문의 Mold 링크에 사이트 포트와 프로토콜을 반영한다.
+템플릿에서 가져온 `config_wall.py`와 `site_ports.py`가 들어 있는 번들은 두 파일을 그대로 설치한다. [공통 구성 스크립트 패치](../update/config_wall-site-ports.patch)와 도구의 [포트 처리 코드](../update/site_ports.py)는 구형 번들 호환에 사용한다. 도구의 포트 처리 코드는 `capture`와 `prepare`에서도 사용한다. 기존 `config` 호출은 인자를 추가하지 않아도 고정 경로의 포트 프로필을 읽는다. 설치된 프로필의 URL로 데이터소스와 플러그인 설정을 갱신하고, Netdive 링크와 경보 안내문의 Mold 링크에 사이트 포트와 프로토콜을 반영한다.
 
 ## Cube Cockpit 모니터링 센터 구성
 

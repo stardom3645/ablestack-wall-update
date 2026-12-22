@@ -114,6 +114,9 @@ class ApplyTest(unittest.TestCase):
             wall_update.check_target_release(manifest, 'europa', self.root)
         with self.assertRaisesRegex(ValueError, 'Bundle release differs'):
             wall_update.check_target_release({'role': 'europa-ccvm'}, 'diplo', self.root)
+        self.write('etc/os-release', b'PRETTY_NAME="Rocky Linux"\n')
+        self.write(wall_update.WALL + '/properties/wall-release', b'europa\n')
+        wall_update.check_target_release(manifest, 'europa', self.root)
 
     def test_common_mold_dashboard_update_uses_the_site_database_port(self):
         source = '''def configMoldUserDashboard():
@@ -167,6 +170,40 @@ class ApplyTest(unittest.TestCase):
         self.assertIn(tls + 'rootCA.crt', plan)
         for name in ('wall.crt', 'wall.key', 'wall.cnf', 'wall.csr'):
             self.assertIn('reconfigure/' + tls + name, kept)
+
+    def test_native_bundle_installs_both_verified_scripts_verbatim(self):
+        stage = self.work / 'stage'
+        scripts = {
+            wall_update.CONFIG: b'credential = mold_db_config["passwordFile"]\r\n',
+            wall_update.PORT_HELPER: b'# bundled site ports helper\r\n',
+        }
+        files = []
+        for relative, content in scripts.items():
+            payload = 'reconfigure/' + relative
+            path = stage / payload
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
+            files.append({'path': payload, 'source_path': '/' + relative, 'mode': '0644',
+                          'uid': os.getuid(), 'gid': os.getgid()})
+        manifest = {'profiles': ['wall-reconfigure'], 'role': 'europa-ccvm',
+                    'target_releases': ['diplo', 'europa'], 'files': files}
+        netdive = wall_update.NETDIVE + '/netdive.yml'
+        self.write(netdive, b'{}\n')
+        with patch.object(wall_update, 'check_seeds'), patch.object(wall_update, 'stage_ccvm_config') as patch_config, \
+                patch.object(wall_update, 'keep_legacy_mold_access') as rewrite:
+            with self.assertRaisesRegex(ValueError, 'absolute Mold DB passwordFile'):
+                wall_update.deployment_plan(self.root, stage, manifest, 'diplo')
+            self.write(netdive, b'mold:\n  db:\n    passwordFile: /fixture-secret\n')
+            self.write('fixture-secret', b'fixture-value')
+            plan, kept = wall_update.deployment_plan(self.root, stage, manifest, 'diplo')
+            patch_config.assert_not_called()
+            rewrite.assert_not_called()
+        self.assertEqual(kept, [])
+        records = wall_update.snapshot_files(self.root, self.backup, plan)
+        wall_update.install_files(self.root, plan, records, [], install_label=lambda _: None)
+        for relative, content in scripts.items():
+            self.assertEqual(plan[relative][0], stage / 'reconfigure' / relative)
+            self.assertEqual((self.root / relative).read_bytes(), content)
 
     def test_product_path_through_a_symlink_is_rejected(self):
         external = self.work / 'elsewhere'

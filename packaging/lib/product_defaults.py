@@ -17,7 +17,7 @@ from pathlib import PurePosixPath
 
 from policy import (
     DEFAULT_POLICIES, GRAFANA, NETDIVE, PLUGIN_DIR, PLUGIN_ROOT, PRODUCT_PLUGINS, PROMETHEUS_CONFIG, RECONFIGURE_REQUIRED, UNITS,
-    WALL, WALL_SERVING_PAIR, WALL_TLS, WHEEL_STAGE, default_policy, excluded,
+    SITE_PORTS_HELPER, WALL, WALL_CONFIG, WALL_SERVING_PAIR, WALL_TLS, WHEEL_STAGE, default_policy, excluded,
 )
 from source_io import BundleError, fail, file_digest, regular_stream, safe_relative, source_at
 from source_safety import (
@@ -271,7 +271,7 @@ def clean_grafana_ini(text, relative):
 
 
 def candidate_files(root):
-    for relative in (*DEFAULT_POLICIES, *sorted(WALL_TLS)):
+    for relative in (*DEFAULT_POLICIES, SITE_PORTS_HELPER, *sorted(WALL_TLS)):
         try:
             path = source_at(root, relative)
         except FileNotFoundError:
@@ -457,11 +457,20 @@ def collect_defaults(root, plan, *, reconfigure=False, serving_dir=None):
             fail("Product defaults require absolute source paths and SHA-256 strings")
         relative = safe_relative(path[1:]).as_posix()
         if (default_policy(relative) in {None, "stage-python-wheel"}
+                or (relative == SITE_PORTS_HELPER and not reconfigure)
                 or not re.fullmatch(r"[0-9a-f]{64}", checksum)):
             fail(f"Unapproved product defaults path or checksum: {relative}")
         selected[relative] = checksum
     if not selected:
         fail("Product defaults approval plan is empty")
+    native_config = SITE_PORTS_HELPER in selected
+    if reconfigure and not native_config:
+        try:
+            source_at(root, SITE_PORTS_HELPER)
+        except FileNotFoundError:
+            pass
+        else:
+            fail('Approve the template site_ports.py checksum in the reconfiguration plan')
     if serving_dir and not WALL_SERVING_PAIR <= selected.keys():
         fail('A staged Wall serving certificate needs approved wall.crt and wall.key hashes')
     tls_files = {path: source_at(serving_dir, PurePosixPath(path).name)
@@ -526,9 +535,8 @@ def collect_defaults(root, plan, *, reconfigure=False, serving_dir=None):
             entries.append((path, source, attributes))
             continue
         text, _ = read_text(root, path, checksum)
-        if reconfigure and path == WALL + "/python/config_wall.py":
-            # Check the reviewed cleanup can be removed during staging. The
-            # package still carries the approved original verbatim.
+        if reconfigure and path == WALL_CONFIG and not native_config:
+            # Existing templates can still produce a bundle for the legacy updater path.
             remove_reviewed_monitoring_cleanup(text)
             updated = use_site_mold_db_password(text)
             if updated != text:

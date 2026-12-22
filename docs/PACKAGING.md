@@ -38,7 +38,9 @@ Europa 공통 번들에서 별도로 검토한 Wall 서버 인증서와 키를 �
 
 템플릿 `grafana/tls`의 `rootCA.crt`, `wall.crt`, `wall.key`, `wall.cnf`, `wall.csr`는 파일별 SHA-256을 승인한 뒤 비공개 재구성 번들에 넣습니다. `rootCA.crt`는 공개 CA 인증서입니다. 서버 인증서와 키를 포함할 때는 쌍과 인증서 체인을 함께 검증하고 번들 안의 `wall.key` 권한은 `0600`으로 제한합니다. 적용 도구는 누락된 경로만 추가하고 기존 인증서, 키와 HTTP/HTTPS 설정을 보존합니다. 재구성 코드에 `rootCA.crt`가 필요한 경우 현장이나 번들 중 한 곳에 있어야 서비스 정지 단계로 넘어갑니다.
 
-리터럴 Mold DB 비밀번호가 포함된 템플릿의 `config_wall.py`는 배포 사본에서 기존 Netdive 설정의 `mold.db.passwordFile`을 참조합니다. 적용 전에 현장 파일을 확인하고 모니터링 구성에 사이트의 Mold DB 포트를 사용합니다. Grafana `defaults.ini`에 보호해야 할 설정이 있는 경우 검토용 사본에서 해당 항목을 제거합니다. 두 경우 모두 매니페스트에 원본과 배포 사본의 해시를 기록합니다.
+템플릿에 `python/site_ports.py`가 있으면 승인 계획에 `python/config_wall.py`와 `python/site_ports.py`의 절대 경로와 SHA-256을 함께 지정합니다. 새 번들은 두 파일을 템플릿과 같은 바이트로 담으며, 적용 도구는 번들에 들어 있는 두 파일을 그대로 설치합니다. 원본 코드에 저장된 비밀번호나 수집 데이터 삭제 구문이 있으면 사전 점검이 중단됩니다. 구형 번들의 스테이징 패치와 기존 Mold 인증 참조 처리 방식은 유지합니다.
+
+새 번들의 `config_wall.py`가 Netdive의 `mold.db.passwordFile`을 사용할 경우, 대상 사이트의 설정에 존재하는 절대 경로의 비어 있지 않은 파일이어야 합니다. 이 조건은 서비스 정지 전에 검사합니다. Grafana `defaults.ini`에 보호해야 할 설정이 있는 경우 검토용 사본에서 해당 항목을 제거하고, 매니페스트에 원본과 배포 사본의 해시를 기록합니다.
 
 `--reconfigure-plan`은 아래 구조의 템플릿별 승인 JSON입니다. 실행 파일은 기존 프로필의 설치 경로를 읽으며, `defaults.files`는 `inspect-defaults`가 보고한 절대 경로와 SHA-256을 검토해서 작성합니다. Grafana seed 해시는 템플릿의 두 제품 DB 실파일에서 별도로 확인합니다. 현재 루트에서 감지한 실행 파일 이외에 Prometheus/Loki/Grafana 및 해당 Exporter/Netdive 설정, Grafana sysconfig, 주요 구성 스크립트와 CCVM 제품 유닛은 필수입니다. 기존 구성에서 실제 참조하는 제품 Rule, 역할별 동반 스크립트, 플러그인과 wheel은 확인된 원본만 지정합니다.
 
@@ -73,7 +75,7 @@ bundle=$(./packaging/package-wall.sh build "${args[@]}" \
 
 제품 실행 파일은 `payload/usr/…`에, 재구성 원본과 두 seed는 `payload/reconfigure/…`에 수록합니다. 대상 CCVM에서 원본 seed 파일을 준비한 뒤 Cockpit의 기존 `config_wall.py config`가 `initDB()`로 사이트 유형에 맞는 DB를 활성화하는 방식입니다. 번들은 자동 설치, DB 쓰기, 파일 제거 또는 서비스 재기동을 수행하지 않습니다.
 
-사이트 포트를 유지하는 업데이트에서는 대상 CCVM의 `properties/`와 그 안의 포트 프로필을 보존합니다. 번들에는 템플릿 원본을 담으므로, 적용 스테이징에서 CCVM 구성 스크립트 패치와 `site_ports.py`를 함께 준비합니다. [사전 점검과 CCVM 구성 연결](SITE-PORT-PREFLIGHT.md)
+사이트 포트를 유지하는 업데이트에서는 대상 CCVM의 `properties/`와 그 안의 포트 프로필을 보존합니다. 템플릿의 두 Python 파일을 포함한 번들은 적용 중 파일을 수정하지 않습니다. 구형 번들은 적용 스테이징에서만 호환 패치를 적용하며, 번들에 포트 처리 파일이 없을 경우 도구의 호환 파일을 사용합니다. [사전 점검과 CCVM 구성 연결](SITE-PORT-PREFLIGHT.md)
 
 기존 인증이 포함된 **제품 템플릿 원본**을 그대로 사용하려면 승인 JSON 최상위에 `"retain_template_auth": true`를 추가합니다. `seeds`에서 승인한 `org`와 `gfs` SHA-256과 일치하는 원본에만 적용됩니다. 해당 DB의 인증·연락처 상태와 미사용 페이지를 그대로 보존하므로, 생성한 번들은 템플릿 인증 정보가 든 배포 자료로 관리합니다. 운영 `grafana.db`는 이 승인 대상에 포함되지 않습니다. 옵션 생략 시 인증 상태를 제한하는 기존 정책이 유지됩니다.
 

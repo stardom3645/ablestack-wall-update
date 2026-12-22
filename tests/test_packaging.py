@@ -298,6 +298,47 @@ class PackagingTest(unittest.TestCase):
             self.assertEqual(selected['source_path'], 'common/' + name)
             self.assertEqual((stage / 'reconfigure' / path).read_bytes(), (common / name).read_bytes())
 
+    def test_native_wall_scripts_are_packaged_from_the_template_without_transforms(self):
+        plan = self.reconfiguration_plan()
+        approval = json.loads(plan.read_text())
+        common = self.temp / 'common'
+        common.mkdir()
+        for path in wall_bundle.SEED_FILES.values():
+            source = self.root / path
+            (common / source.name).write_bytes(source.read_bytes())
+        config = wall_bundle.WALL_CONFIG
+        helper = wall_bundle.SITE_PORTS_HELPER
+        helper_bytes = b'# template helper\r\n'
+        self.write(helper, helper_bytes)
+        approval['retain_template_auth'] = True
+        plan.write_text(json.dumps(approval))
+        args = ('--release', 'europa', '--profile', 'wall-reconfigure',
+                '--reconfigure-plan', plan, '--common-seed-dir', common)
+        missing = self.command('preflight', *args, success=False)
+        self.assertIn('Approve the template site_ports.py checksum', missing.stderr)
+        approval['defaults']['files']['/' + helper] = hashlib.sha256(helper_bytes).hexdigest()
+        unsafe = b'import os\nos.system("rm -rf cd /wall/prometheus/ > /dev/null")\n'
+        self.write(config, unsafe)
+        approval['defaults']['files']['/' + config] = hashlib.sha256(unsafe).hexdigest()
+        plan.write_text(json.dumps(approval))
+        rejected = self.command('preflight', *args, success=False)
+        self.assertIn('can remove monitoring data', rejected.stderr)
+
+        config_bytes = b'from site_ports import load_config_profile\r\n'
+        self.write(config, config_bytes)
+        approval['defaults']['files']['/' + config] = hashlib.sha256(config_bytes).hexdigest()
+        plan.write_text(json.dumps(approval))
+        bundle = self.build(*args)
+        stage = self.temp / 'stage-native'
+        manifest = wall_bundle.verify_bundle(bundle, stage=stage)
+        self.assertTrue(wall_bundle.uses_template_wall_scripts(manifest))
+        for path, content in ((config, config_bytes), (helper, helper_bytes)):
+            selected = next(item for item in manifest['files'] if item['path'] == 'reconfigure/' + path)
+            self.assertEqual(selected['source_path'], '/' + path)
+            self.assertEqual(selected['sha256'], selected['source_sha256'])
+            self.assertNotIn('transformation', selected)
+            self.assertEqual((stage / 'reconfigure' / path).read_bytes(), content)
+
     def test_prepare_system_vm_seeds_repairs_only_org_queries_and_is_repeatable(self):
         self.reconfiguration_plan()
         org, gfs = (self.root / wall_bundle.SEED_FILES[name] for name in ('org', 'gfs'))

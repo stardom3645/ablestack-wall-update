@@ -138,6 +138,7 @@ WALL_TLS = {
     GRAFANA + '/tls/' + name for name in ('rootCA.crt', 'wall.crt', 'wall.key', 'wall.cnf', 'wall.csr')
 }
 WALL_SERVING_PAIR = {GRAFANA + '/tls/' + name for name in ('wall.crt', 'wall.key')}
+WALL_CONFIG = WALL + '/python/config_wall.py'
 SITE_PORTS_HELPER = WALL + '/python/site_ports.py'
 RECONFIGURE_REQUIRED = {
     PROMETHEUS_CONFIG, GRAFANA + "/conf/defaults.ini", WALL + "/loki/loki-local-config.yaml",
@@ -192,11 +193,11 @@ def payload_allowed(component, path):
         return content_path(path)
     if component == "product-defaults":
         relative = path[len("defaults/"):]
-        return path.startswith("defaults/") and relative not in WALL_TLS and default_policy(relative) is not None
+        return (path.startswith("defaults/") and relative not in WALL_TLS
+                and relative != SITE_PORTS_HELPER and default_policy(relative) is not None)
     if component == "reconfigure-defaults":
         return (path.startswith("reconfigure/")
-                and (path == 'reconfigure/' + SITE_PORTS_HELPER
-                     or default_policy(path[len("reconfigure/"):]) is not None))
+                and default_policy(path[len("reconfigure/"):]) is not None)
     if component == "grafana-product-db":
         return any(path == "reconfigure/" + seed for seed in SEED_FILES.values())
     spec = COMPONENTS.get(component)
@@ -209,6 +210,8 @@ def payload_allowed(component, path):
 def default_policy(path):
     if path in WALL_TLS:
         return "install-missing-wall-tls"
+    if path == SITE_PORTS_HELPER:
+        return 'install-bundled-site-port-helper'
     if path.startswith(WHEEL_STAGE):
         name = path[len(WHEEL_STAGE):]
         if "/" not in name and name.endswith(".whl") and not excluded(name):

@@ -21,15 +21,15 @@ import site_ports
 
 TOOL = Path(__file__).resolve().parent
 sys.path.insert(0, str(TOOL.parent / 'packaging/lib'))
-from policy import GRAFANA, NETDIVE, PLUGIN_DIR, PROMTAIL, RELEASES, SEED_FILES, SITE_PORTS_HELPER, UNITS, WALL, WALL_TLS
+from policy import GRAFANA, NETDIVE, PLUGIN_DIR, PROMTAIL, RELEASES, SEED_FILES, SITE_PORTS_HELPER, UNITS, WALL, WALL_CONFIG, WALL_TLS
 from product_defaults import plugin_metadata, read_yaml, verify_plugin_versions, verify_wall_tls
 from product_seed import check_database
 from source_io import BundleError, fail, file_digest, safe_relative, source_at
 from source_safety import check_monitoring_data_removal, remove_reviewed_monitoring_cleanup
-from wall_bundle import verify_bundle
+from wall_bundle import uses_template_wall_scripts, verify_bundle
 
 
-CONFIG = WALL + '/python/config_wall.py'
+CONFIG = WALL_CONFIG
 PORT_HELPER = SITE_PORTS_HELPER
 PROFILE = site_ports.PENDING_PROFILE.relative_to('/').as_posix()
 LIVE_DB = GRAFANA + '/data/grafana.db'
@@ -184,6 +184,7 @@ def deployment_plan(root, stage, manifest, target_release=None):
     if manifest['profiles'] != ['wall-reconfigure']:
         fail('Apply requires a verified wall-reconfigure bundle')
     check_seeds(stage, manifest, target_release)
+    native_config = uses_template_wall_scripts(manifest)
     tls = {name: stage / 'reconfigure' / name for name in WALL_TLS if (stage / 'reconfigure' / name).is_file()}
     reviewed_serving_pair = any(item.get('source_path') == 'approved-tls/wall.crt'
                                 for item in manifest['files'])
@@ -203,16 +204,12 @@ def deployment_plan(root, stage, manifest, target_release=None):
         payload = item['path']
         relative = payload.removeprefix('reconfigure/')
         policy = item.get('policy')
-        if relative == CONFIG and item.get('transformation') == 'reference-site-mold-db-password-file':
-            yaml_path = NETDIVE + '/netdive.yml'
-            model = read_yaml(source_at(root, yaml_path).read_text(), yaml_path)
-            password_file = model.get('mold', {}).get('db', {}).get('passwordFile')
-            if password_file is None:
-                keep_legacy_mold_access(source_at(root, CONFIG), stage / payload)
-            elif not isinstance(password_file, str) or not password_file.startswith('/'):
-                fail('The deployed Netdive configuration needs an absolute Mold DB passwordFile')
-            elif not source_at(root, password_file[1:]).read_text().strip():
-                fail('The deployed Netdive Mold DB password file is empty')
+        if relative == CONFIG and (
+            item.get('transformation') == 'reference-site-mold-db-password-file'
+            or (native_config and re.search(r'''\bmold_db_config\[\s*["']passwordFile["']\s*\]''',
+                                            (stage / payload).read_text()))
+        ):
+            check_mold_access(root, stage / payload, native_config)
         if policy in {'reference-scvm-only', 'stage-python-wheel', 'review-provisioning-resources'}:
             kept.append(payload)
             continue
@@ -232,18 +229,35 @@ def deployment_plan(root, stage, manifest, target_release=None):
             kept.append(payload)
             continue
         plan[relative] = (stage / payload, int(item['mode'], 8), item['uid'], item['gid'])
-    stage_ccvm_config(plan[CONFIG][0], manifest['role'].removesuffix('-ccvm'),
-                      target_release if 'target_releases' in manifest else None)
-    config = plan[CONFIG][0].read_text()
+    config_file = plan[CONFIG][0]
+    if native_config:
+        compile(config_file.read_bytes(), str(config_file), 'exec')
+    else:
+        stage_ccvm_config(config_file, manifest['role'].removesuffix('-ccvm'),
+                          target_release if 'target_releases' in manifest else None)
+    config = config_file.read_text()
     if 'ROOT_CA_CERT_PATH' in config and 'configTrustStore()' in config and not (site_ca.exists() or root_ca in plan):
         fail('Wall reconfiguration requires grafana/tls/rootCA.crt on the site or in the bundle')
     for relative, (source, *_metadata) in plan.items():
         if relative.startswith(WALL + '/python/') and relative.endswith('.py'):
             check_monitoring_data_removal(source.read_text())
-    helper = plan[PORT_HELPER][0] if PORT_HELPER in plan else TOOL / 'site_ports.py'
+    if not native_config:
+        plan.setdefault(PORT_HELPER, (TOOL / 'site_ports.py', 0o644, 0, 0))
+    helper = plan[PORT_HELPER][0]
     compile(helper.read_bytes(), str(helper), 'exec')
-    plan.setdefault(PORT_HELPER, (helper, 0o644, 0, 0))
     return plan, sorted(kept)
+
+
+def check_mold_access(root, staged, native_config):
+    yaml_path = NETDIVE + '/netdive.yml'
+    model = read_yaml(source_at(root, yaml_path).read_text(), yaml_path)
+    password_file = model.get('mold', {}).get('db', {}).get('passwordFile')
+    if password_file is None and not native_config:
+        keep_legacy_mold_access(source_at(root, CONFIG), staged)
+    elif not isinstance(password_file, str) or not password_file.startswith('/'):
+        fail('The deployed Netdive configuration needs an absolute Mold DB passwordFile')
+    elif not source_at(root, password_file[1:]).read_text().strip():
+        fail('The deployed Netdive Mold DB password file is empty')
 
 
 def check_target_release(manifest, release, root):

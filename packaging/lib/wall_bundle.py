@@ -19,7 +19,8 @@ from pathlib import Path, PurePosixPath
 
 from policy import (
     COMPONENTS, DEFAULT_PROFILES, EXECUTABLES, GRAFANA, NETDIVE, PROFILES, PROMTAIL_ALIASES, RELEASES, UNITS,
-    RECONFIGURE_REQUIRED, SEED_FILES, SITE_PORTS_HELPER, WALL, WALL_SERVING_PAIR, content_path, default_policy, excluded, payload_allowed,
+    RECONFIGURE_REQUIRED, SEED_FILES, SITE_PORTS_HELPER, WALL, WALL_CONFIG, WALL_SERVING_PAIR,
+    content_path, default_policy, excluded, payload_allowed,
 )
 from product_defaults import collect_defaults, survey, verify_plugin_versions
 from product_seed import approved_product_seeds, prepare_diplo_seeds, prepare_system_vm_seeds
@@ -317,7 +318,7 @@ def collect(args):
                             if path.endswith(".json"):
                                 inspect_model(json.loads(data), path)
                         selected.append(({**entry, **attributes}, source))
-                if raw and common_dir:
+                if raw and common_dir and '/' + SITE_PORTS_HELPER not in plan["files"]:
                     helper = Path(__file__).resolve().parents[2] / 'update/site_ports.py'
                     with regular_stream(helper) as stream:
                         data = stream.read(MANIFEST_LIMIT + 1)
@@ -419,6 +420,11 @@ def inspect_defaults(args):
     sys.stdout.buffer.write(json_bytes(survey(root)))
 
 
+def uses_template_wall_scripts(manifest):
+    return any(item["path"] == "reconfigure/" + SITE_PORTS_HELPER
+               and item.get("source_path") == "/" + SITE_PORTS_HELPER for item in manifest["files"])
+
+
 def manifest_files(manifest):
     profiles = manifest["profiles"]
     if 'target_releases' in manifest and (
@@ -441,6 +447,7 @@ def manifest_files(manifest):
         fail("Invalid product seed authentication policy")
     files = {}
     owners = set()
+    native_config = uses_template_wall_scripts(manifest)
     for item in manifest["files"]:
         path = safe_relative(item["path"]).as_posix()
         component = item["component"]
@@ -462,10 +469,9 @@ def manifest_files(manifest):
             source_path = path[len("reconfigure/" if raw else "defaults/"):]
             policy = default_policy(source_path)
             approved_source = item.get("source_path")
-            if raw and 'target_releases' in manifest and source_path == SITE_PORTS_HELPER:
-                policy = 'install-bundled-site-port-helper'
-                if approved_source != 'tool/update/site_ports.py' or (item['mode'], item['uid'], item['gid']) != ('0644', 0, 0):
-                    fail('Invalid common bundle site ports helper provenance')
+            if raw and source_path == SITE_PORTS_HELPER and approved_source == 'tool/update/site_ports.py':
+                if 'target_releases' not in manifest or (item['mode'], item['uid'], item['gid']) != ('0644', 0, 0):
+                    fail('Invalid legacy common bundle site ports helper provenance')
             elif raw and 'target_releases' in manifest and source_path in WALL_SERVING_PAIR and (
                 approved_source == 'approved-tls/' + PurePosixPath(source_path).name
             ):
@@ -487,9 +493,13 @@ def manifest_files(manifest):
             if policy == 'install-missing-wall-tls' and source_path.endswith('/wall.key') and int(item['mode'], 8) & 0o077:
                 fail('Wall serving key must be private to its owner')
             approved_transform = {
-                WALL + "/python/config_wall.py": "reference-site-mold-db-password-file",
+                WALL_CONFIG: "reference-site-mold-db-password-file",
                 GRAFANA + "/conf/defaults.ini": "ini-with-protected-keys-omitted",
             }.get(source_path)
+            if raw and native_config and source_path in {WALL_CONFIG, SITE_PORTS_HELPER} and (
+                "transformation" in item or item["source_sha256"] != item["sha256"]
+            ):
+                fail(f"Native Wall Python file differs from its approved template source: {path}")
             if raw and item["source_sha256"] != item["sha256"] and (
                 approved_transform is None or item.get("transformation") != approved_transform
             ):
