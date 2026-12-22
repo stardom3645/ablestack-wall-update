@@ -40,10 +40,10 @@ grafana/data/grafana_gfs.db
 grafana/tls/rootCA.crt
 grafana/tls/wall.crt
 grafana/tls/wall.key
-wall-package/reconfigure-plan.json
+tools/wall-package/reconfigure-plan.json
 ```
 
-승인 목록은 템플릿 제품 파일을 변경할 때 검토해 갱신합니다. 패키징 담당자는 Wall 설치 디렉터리에서 `./wall-package/packaging/build-common-wall.sh`를 실행하면 됩니다. `wall-package`에는 GitHub의 도구와 승인 목록만 관리합니다. 별도 승인 목록이나 출력 경로를 지정할 때는 `./wall-package/packaging/build-common-wall.sh APPROVAL_DIR OUTPUT_DIR`를 사용합니다. 이전 방식으로 별도 승인 DB나 인증서 경로를 써야 하는 경우 `package-wall.sh`의 기존 옵션을 사용할 수 있습니다.
+승인 목록은 템플릿 제품 파일을 변경할 때 검토해 갱신합니다. 패키징 담당자는 Wall 설치 디렉터리에서 `./tools/wall-package/packaging/build-common-wall.sh`를 실행하면 됩니다. `tools/wall-package`에는 GitHub의 도구와 승인 목록만 관리합니다. 별도 승인 목록이나 출력 경로를 지정할 때는 `./tools/wall-package/packaging/build-common-wall.sh APPROVAL_DIR OUTPUT_DIR`를 사용합니다. 이전 방식으로 별도 승인 DB나 인증서 경로를 써야 하는 경우 `package-wall.sh`의 기존 옵션을 사용할 수 있습니다.
 
 기존 릴리즈별 번들과 `prepare-diplo-seeds` 명령은 이전 작업과 호환됩니다. 공통 번들을 만들 때는 Diplo용 제품 DB를 별도로 생성할 필요가 없습니다.
 

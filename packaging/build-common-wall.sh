@@ -9,7 +9,7 @@ fi
 
 package_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 wall_dir=/usr/share/ablestack/ablestack-wall
-input_dir=${1:-"$wall_dir/wall-package"}
+input_dir=${1:-"$wall_dir/tools/wall-package"}
 if [[ ! -d "$input_dir" ]]; then
     printf 'Wall package approval directory is missing: %s\n' "$input_dir" >&2
     exit 1
