@@ -301,11 +301,7 @@ class PackagingTest(unittest.TestCase):
     def test_native_wall_scripts_are_packaged_from_the_template_without_transforms(self):
         plan = self.reconfiguration_plan()
         approval = json.loads(plan.read_text())
-        common = self.temp / 'common'
-        common.mkdir()
-        for path in wall_bundle.SEED_FILES.values():
-            source = self.root / path
-            (common / source.name).write_bytes(source.read_bytes())
+        common = (self.root / GRAFANA / 'data').resolve()
         config = wall_bundle.WALL_CONFIG
         helper = wall_bundle.SITE_PORTS_HELPER
         helper_bytes = b'# template helper\r\n'
@@ -332,6 +328,12 @@ class PackagingTest(unittest.TestCase):
         stage = self.temp / 'stage-native'
         manifest = wall_bundle.verify_bundle(bundle, stage=stage)
         self.assertTrue(wall_bundle.uses_template_wall_scripts(manifest))
+        self.assertEqual(manifest['target_releases'], ['diplo', 'europa'])
+        for item in manifest['files']:
+            if item['component'] == 'grafana-product-db':
+                seed = wall_bundle.SEED_FILES[item['variant']]
+                self.assertEqual(item['source_path'], '/' + seed)
+                self.assertEqual((stage / item['path']).read_bytes(), (self.root / seed).read_bytes())
         for path, content in ((config, config_bytes), (helper, helper_bytes)):
             selected = next(item for item in manifest['files'] if item['path'] == 'reconfigure/' + path)
             self.assertEqual(selected['source_path'], '/' + path)

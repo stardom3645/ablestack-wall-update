@@ -186,8 +186,12 @@ def deployment_plan(root, stage, manifest, target_release=None):
     check_seeds(stage, manifest, target_release)
     native_config = uses_template_wall_scripts(manifest)
     tls = {name: stage / 'reconfigure' / name for name in WALL_TLS if (stage / 'reconfigure' / name).is_file()}
-    reviewed_serving_pair = any(item.get('source_path') == 'approved-tls/wall.crt'
-                                for item in manifest['files'])
+    reviewed_serving_pair = any(
+        item.get('source_path') == 'approved-tls/wall.crt'
+        or ('target_releases' in manifest and item.get('component') == 'grafana-product-db'
+            and item['source_path'].startswith('/'))
+        for item in manifest['files']
+    )
     verify_wall_tls(tls, require_ccvm=reviewed_serving_pair)
     tls_dir = GRAFANA + '/tls/'
     root_ca = tls_dir + 'rootCA.crt'

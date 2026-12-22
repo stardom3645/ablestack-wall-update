@@ -12,16 +12,22 @@ Wall 공통 번들은 Europa CCVM 템플릿의 실파일과 승인된 `org`·`gf
 
 ## Europa 템플릿에서 공통 번들 만들기
 
-패키징 입력이 등록된 Europa 템플릿에서 [공개 도구 Release](https://github.com/stardom3645/ablestack-wall-update/releases/tag/tools-v0.2.0)를 내려받아 실행합니다. Python 3.9 이상, PyYAML, OpenSSL이 필요합니다.
+Europa 템플릿에서 Wall 설치 디렉터리로 이동해 실행합니다. Python 3.9 이상, PyYAML, OpenSSL이 필요합니다.
 
 ```bash
-curl -fL https://github.com/stardom3645/ablestack-wall-update/releases/download/tools-v0.2.0/ablestack-wall-tools-v0.2.0.tar.gz -o wall-tools.tar.gz &&
-  tar -xzf wall-tools.tar.gz &&
-  cd ablestack-wall-tools-v0.2.0 &&
-  ./packaging/build-common-wall.sh
+cd /usr/share/ablestack/ablestack-wall
+./wall-package/packaging/build-common-wall.sh
 ```
 
-스크립트는 템플릿에 미리 등록된 공용 DB, 인증서와 승인 목록을 자동으로 읽어 사전 점검, 패키징, 체크섬 검증을 수행합니다. 검증을 통과한 번들을 `/var/tmp` 아래에 만들고 경로를 출력합니다. 템플릿 관리자용 [고정 경로와 등록 절차](docs/PACKAGING.md#공통-번들-입력-최초-등록)를 참고합니다.
+도구를 갱신할 때는 Wall 설치 디렉터리에서 [GitHub 최신 소스](https://github.com/stardom3645/ablestack-wall-update/archive/refs/heads/main.tar.gz)를 같은 `./wall-package`에 내려받습니다. 승인 목록은 그대로 사용합니다.
+
+```bash
+set -o pipefail
+curl -fLsS https://github.com/stardom3645/ablestack-wall-update/archive/refs/heads/main.tar.gz |
+  tar --no-same-owner --strip-components=1 -xzf - -C ./wall-package
+```
+
+스크립트는 `grafana/data/`에서 제품 DB를, `grafana/tls/`에서 인증서와 서버 키를 직접 읽습니다. `./wall-package`에는 도구와 승인 목록만 둡니다. 검증한 번들은 `/var/tmp` 아래에 생성합니다. [템플릿 표준 경로](docs/PACKAGING.md#공통-번들-템플릿-표준-경로)
 
 출력된 번들 디렉터리 전체를 접근이 제한된 사내 저장소로 복사합니다. 아래 번들 경로와 저장소 주소는 실제 값으로 바꿉니다.
 

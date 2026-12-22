@@ -448,7 +448,7 @@ def reviewed_wheels(root, approvals, imports):
     return entries, metadata
 
 
-def collect_defaults(root, plan, *, reconfigure=False, serving_dir=None):
+def collect_defaults(root, plan, *, reconfigure=False, serving_dir=None, require_ccvm_tls=False):
     if not isinstance(plan, dict) or set(plan) - {"files", "prometheus_jobs", "required_plugins", "python_wheels"}:
         fail("Invalid product defaults approval plan")
     selected = {}
@@ -478,7 +478,7 @@ def collect_defaults(root, plan, *, reconfigure=False, serving_dir=None):
                  for path in WALL_TLS & selected.keys()}
     if tls_files and not reconfigure:
         fail('Wall TLS files are only approved for the private wall-reconfigure bundle')
-    verify_wall_tls(tls_files, require_ccvm=bool(serving_dir))
+    verify_wall_tls(tls_files, require_ccvm=bool(serving_dir) or require_ccvm_tls)
     if reconfigure and RECONFIGURE_REQUIRED - selected.keys():
         missing = ", ".join("/" + path for path in sorted(RECONFIGURE_REQUIRED - selected.keys()))
         fail(f"Reconfiguration approval lacks required template files: {missing}")

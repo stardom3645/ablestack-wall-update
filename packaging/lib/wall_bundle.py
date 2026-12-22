@@ -276,6 +276,7 @@ def collect(args):
     common_dir = args.common_seed_dir.resolve(strict=True) if args.common_seed_dir else None
     if common_dir and (release != 'europa' or not reconfigure or not reconfigure_plan.get('retain_template_auth')):
         fail('Common seeds require an Europa wall-reconfigure build with approved initial authentication')
+    template_seeds = common_dir == root / GRAFANA / 'data'
     serving_dir = args.serving_tls_dir.resolve(strict=True) if args.serving_tls_dir else None
     if serving_dir and not common_dir:
         fail('A reviewed Wall serving pair is only accepted for the Europa common bundle')
@@ -288,7 +289,8 @@ def collect(args):
                 selected = []
                 raw = component == "reconfigure-defaults"
                 plan = reconfigure_plan["defaults"] if raw else load_plan(args.defaults_plan)
-                defaults, version = collect_defaults(root, plan, reconfigure=raw, serving_dir=serving_dir if raw else None)
+                defaults, version = collect_defaults(root, plan, reconfigure=raw, serving_dir=serving_dir if raw else None,
+                                                     require_ccvm_tls=raw and template_seeds)
                 for path, source, attributes in defaults:
                     target = ("reconfigure/" if raw else "defaults/") + path
                     if isinstance(source, bytes):
@@ -339,12 +341,14 @@ def collect(args):
                 selected = []
                 for variant, checksum in seeds.items():
                     relative = SEED_FILES[variant]
-                    source_relative = PurePosixPath(relative).name if common_dir else relative
-                    entry, source = inspect_file(common_dir or root, source_relative, component, "reconfigure/" + relative)
+                    external_seeds = common_dir and not template_seeds
+                    source_relative = PurePosixPath(relative).name if external_seeds else relative
+                    entry, source = inspect_file(common_dir if external_seeds else root, source_relative, component,
+                                                 "reconfigure/" + relative)
                     if entry["sha256"] != checksum:
                         fail(f"Product seed changed after inspection: {variant}")
                     selected.append(({
-                        **entry, "source_path": ('common/' + source_relative if common_dir else '/' + relative),
+                        **entry, "source_path": ('common/' + source_relative if external_seeds else '/' + relative),
                         "source_sha256": checksum,
                         "policy": "install-seed-for-config-wall-initDB", "variant": variant,
                     }, source))
@@ -506,10 +510,13 @@ def manifest_files(manifest):
                 fail(f"Reconfiguration file differs from its approved template source: {path}")
         if component == "grafana-product-db":
             variant = item.get("variant")
+            relative = SEED_FILES.get(variant)
+            approved_paths = {"/" + relative} if relative else set()
+            if relative and 'target_releases' in manifest:
+                approved_paths.add('common/' + PurePosixPath(relative).name)
             if (
-                variant not in SEED_FILES or path != "reconfigure/" + SEED_FILES[variant]
-                or item.get("source_path") != ('common/' + PurePosixPath(SEED_FILES[variant]).name
-                                               if 'target_releases' in manifest else '/' + SEED_FILES[variant])
+                relative is None or path != "reconfigure/" + relative
+                or item.get("source_path") not in approved_paths
                 or item.get("source_sha256") != item["sha256"]
                 or item.get("sha256") != manifest["components"][component]["seeds"].get(variant)
                 or item.get("policy") != "install-seed-for-config-wall-initDB"
