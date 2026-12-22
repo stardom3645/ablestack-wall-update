@@ -12,12 +12,12 @@ Wall 공통 번들은 Europa CCVM 템플릿의 실파일과 승인된 `org`·`gf
 
 ## Europa 템플릿에서 공통 번들 만들기
 
-패키징 입력이 등록된 Europa 템플릿에서 GitHub 도구를 내려받아 실행합니다. Python 3.9 이상, PyYAML, OpenSSL이 필요합니다.
+패키징 입력이 등록된 Europa 템플릿에서 [공개 도구 Release](https://github.com/stardom3645/ablestack-wall-update/releases/tag/tools-v0.2.0)를 내려받아 실행합니다. Python 3.9 이상, PyYAML, OpenSSL이 필요합니다.
 
 ```bash
-curl -fL https://github.com/stardom3645/ablestack-wall-update/archive/refs/heads/main.tar.gz -o wall-tools.tar.gz &&
+curl -fL https://github.com/stardom3645/ablestack-wall-update/releases/download/tools-v0.2.0/ablestack-wall-tools-v0.2.0.tar.gz -o wall-tools.tar.gz &&
   tar -xzf wall-tools.tar.gz &&
-  cd ablestack-wall-update-main &&
+  cd ablestack-wall-tools-v0.2.0 &&
   ./packaging/build-common-wall.sh
 ```
 
