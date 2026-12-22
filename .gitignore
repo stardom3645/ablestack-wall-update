@@ -47,3 +47,13 @@ tls/
 .venv/
 __pycache__/
 .pytest_cache/
+
+# Generated package inventories and distributions
+*.inventory.json
+*.site-ports.json
+SHA256SUMS
+diplo-wall-*/
+europa-wall-*/
+.wall-package-*/
+defaults-plan.json
+seed-plan.json

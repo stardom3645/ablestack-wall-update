@@ -1,0 +1,532 @@
+"""Install a verified Diplo reconfiguration bundle on an existing CCVM."""
+
+import argparse
+import ast
+import json
+import os
+import platform
+import re
+import shutil
+import signal
+import sqlite3
+import stat
+import subprocess
+import sys
+import tarfile
+import tempfile
+from contextlib import closing
+from pathlib import Path
+
+import site_ports
+
+TOOL = Path(__file__).resolve().parent
+sys.path.insert(0, str(TOOL.parent / 'packaging/lib'))
+from policy import GRAFANA, NETDIVE, PLUGIN_DIR, PROMTAIL, RELEASES, SEED_FILES, SITE_PORTS_HELPER, UNITS, WALL, WALL_TLS
+from product_defaults import plugin_metadata, read_yaml, verify_plugin_versions, verify_wall_tls
+from product_seed import check_database
+from source_io import BundleError, fail, file_digest, safe_relative, source_at
+from source_safety import check_monitoring_data_removal, remove_reviewed_monitoring_cleanup
+from wall_bundle import verify_bundle
+
+
+CONFIG = WALL + '/python/config_wall.py'
+PORT_HELPER = SITE_PORTS_HELPER
+PROFILE = site_ports.PENDING_PROFILE.relative_to('/').as_posix()
+LIVE_DB = GRAFANA + '/data/grafana.db'
+CCVM_WALL_UNITS = tuple(UNITS.values())
+SEED_COLUMNS = {
+    'dashboard': {'id', 'org_id', 'is_folder', 'data'},
+    'dashboard_version': {'id', 'dashboard_id', 'data'},
+    'alert_rule': {'id', 'org_id', 'data', 'annotations'},
+    'data_source': {'id', 'org_id', 'name', 'url', 'json_data'},
+    'plugin_setting': {'id', 'org_id', 'plugin_id', 'json_data'},
+    'migration_log': {'migration_id', 'success'},
+}
+
+
+def target_at(root, relative, create_parents=False):
+    parts = safe_relative(relative).parts
+    current = root
+    for part in parts[:-1]:
+        current /= part
+        try:
+            mode = current.lstat().st_mode
+        except FileNotFoundError:
+            if not create_parents:
+                return root.joinpath(*parts)
+            current.mkdir(mode=0o755)
+            mode = current.lstat().st_mode
+        if not stat.S_ISDIR(mode):
+            fail(f'Install path has a non-directory or symbolic link parent: {relative}')
+    target = current / parts[-1]
+    try:
+        mode = target.lstat().st_mode
+    except FileNotFoundError:
+        return target
+    if not stat.S_ISREG(mode):
+        fail(f'Install path is not a regular file: {relative}')
+    return target
+
+
+def check_seeds(stage, manifest=None, target_release=None):
+    migrations = {}
+    approval = manifest['components'].get('grafana-product-db', {}) if manifest else {}
+    for variant, relative in SEED_FILES.items():
+        path = stage / 'reconfigure' / relative
+        checksum = approval['seeds'][variant] if approval.get('retain_template_auth') else None
+        plugins = check_database(path, variant, approved_template_sha256=checksum)
+        for name in plugins:
+            if not (stage / 'reconfigure' / PLUGIN_DIR / name / 'plugin.json').is_file():
+                fail(f'Bundle is missing a plugin required by the Grafana seed: {name}')
+        with closing(sqlite3.connect(path.as_uri() + '?mode=ro&immutable=1', uri=True)) as db:
+            if manifest and 'target_releases' in manifest:
+                for release in ([target_release] if target_release else manifest['target_releases']):
+                    site_ports.initial_admin(db, release)
+            for table, required in SEED_COLUMNS.items():
+                columns = {row[1] for row in db.execute(f'PRAGMA table_info({table})')}
+                if not required <= columns:
+                    fail(f'Grafana {variant} seed lacks columns required by config_wall.py: {table}')
+            migrations[variant] = {row[0] for row in db.execute(
+                'SELECT migration_id FROM migration_log WHERE success=1',
+            )}
+    if not migrations['org'] or migrations['org'] != migrations['gfs']:
+        fail('Grafana org and gfs seeds have different or empty successful migration histories')
+    if manifest:
+        approved = {entry['path'].removeprefix('reconfigure/'): entry['sha256'] for entry in manifest['files']
+                    if entry.get('policy') == 'replace-product-plugin'}
+        plugins = plugin_metadata(stage / 'reconfigure', approved.keys(), approved)
+        verify_plugin_versions(plugins, manifest['components']['grafana']['value'])
+
+
+def stage_ccvm_config(path, release='diplo', common_target=None):
+    """Apply the reviewed CCVM hook to an exact source match in staging."""
+    original = remove_reviewed_monitoring_cleanup(path.read_text())
+    lines = original.splitlines(keepends=True)
+    diff = (TOOL / 'config_wall-site-ports.patch').read_text()
+    legacy_log_call = ('json.loads(sh.python3("/usr/share/ablestack/ablestack-wall/python/config_loki.py",'
+                       '"config", "--ccvm", args.ccvm, "--cube", args.cube))')
+    if f'                {legacy_log_call}\n' in lines:
+        # Some Monitor revisions call config_loki.py directly in the non-HCI branch.
+        diff = diff.replace('configLokiPromtail(args.ccvm, args.cube)', legacy_log_call)
+    for hunk in re.split(r'(?m)^@@ ', diff)[1:]:
+        header, raw = hunk.split('\n', 1)
+        if not re.fullmatch(r'-\d+,\d+ \+\d+,\d+ @@.*', header):
+            fail('Invalid repository config_wall.py patch')
+        edits = raw.splitlines(keepends=True)
+        old = [line[1:] for line in edits if line.startswith((' ', '-'))]
+        new = [line[1:] for line in edits if line.startswith((' ', '+'))]
+        matches = [index for index in range(len(lines)) if lines[index:index + len(old)] == old]
+        if len(matches) != 1:
+            fail(f'Bundle config_wall.py does not match the reviewed {release} profile hook')
+        index = matches[0]
+        lines[index:index + len(old)] = new
+    source = ''.join(lines)
+    compile(source, str(path), 'exec')
+    tree = ast.parse(source)
+    assignments = {target.id for node in tree.body if isinstance(node, ast.Assign)
+                   for target in node.targets if isinstance(target, ast.Name)}
+    functions = {node.name for node in tree.body if isinstance(node, ast.FunctionDef)}
+    profile_vars = {name + '_port' for name in site_ports.PORT_NAMES | {'glue_prometheus'}}
+    missing = profile_vars - assignments
+    known_legacy = ('adaptGrafanaPorts' not in functions
+                    and missing <= {'wall_grafana_port', 'wall_loki_port', 'netdive_analyzer_port'})
+    if not {'configYaml', 'configDS', 'configSkydiveLink', 'initDB'} <= functions or (
+        not known_legacy and (missing or 'adaptGrafanaPorts' not in functions)
+    ):
+        fail('Bundle config_wall.py lacks the reviewed port variables or Grafana conversion')
+    if known_legacy and missing:
+        source = source.replace('\ndef main():', '\n' + '\n'.join(
+            f'{name} = None' for name in sorted(missing)
+        ) + '\n\ndef main():', 1)
+    if known_legacy and 'configGlueDsCron' not in functions:
+        # The legacy script schedules Glue discovery at the end of configDS().
+        # Separate the existing statements so the profile can keep that schedule.
+        lines = source.splitlines(keepends=True)
+        config_ds = next(node for node in ast.parse(source).body
+                         if isinstance(node, ast.FunctionDef) and node.name == 'configDS')
+        start, end = config_ds.body[-2:]
+        cron = ''.join(lines[start.lineno - 1:end.end_lineno])
+        if (not isinstance(start, ast.Assign) or not isinstance(end, ast.If)
+                or "grep 'config_wall.py glueDsUpdate'" not in cron or '>> /var/spool/cron/root' not in cron):
+            fail('Legacy config_wall.py lacks the reviewed Glue discovery schedule')
+        lines[start.lineno - 1:end.end_lineno] = ['    configGlueDsCron()\n\n\ndef configGlueDsCron():\n', cron]
+        source = ''.join(lines)
+    license_job = "    ensureScrapeJob(prometheus_org, 'host-license', hostLicenseConfig(cube))\n"
+    source = source.replace(license_job, "    if globals().get('site_has_license_exporter', True):\n    " + license_job)
+    if common_target:
+        source = adapt_mold_connection_port(source)
+        source = source.replace('\ndef main():', f'\nwall_common_target_release = {common_target!r}\n\ndef main():', 1)
+    compile(source, str(path), 'exec')
+    check_monitoring_data_removal(source)
+    path.write_text(source)
+
+
+def adapt_mold_connection_port(source):
+    """Use the captured MySQL port in the reviewed Mold dashboard update."""
+    for function in ast.parse(source).body:
+        if not isinstance(function, ast.FunctionDef) or function.name != 'configMoldUserDashboard':
+            continue
+        for node in ast.walk(function):
+            if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                    and node.func.attr == 'connect' and isinstance(node.func.value, ast.Name) and node.func.value.id == 'pymysql'):
+                continue
+            setting = next((kw.value for kw in node.keywords if kw.arg == 'port'), None)
+            if isinstance(setting, ast.Constant) and setting.value in (3306, 13306):
+                lines = source.splitlines(keepends=True)
+                line = lines[setting.lineno - 1].encode()
+                lines[setting.lineno - 1] = (line[:setting.col_offset] + b"int(mold_db_port.lstrip(':'))"
+                                                 + line[setting.end_col_offset:]).decode()
+                return ''.join(lines)
+    return source
+
+
+def deployment_plan(root, stage, manifest, target_release=None):
+    if manifest['profiles'] != ['wall-reconfigure']:
+        fail('Apply requires a verified wall-reconfigure bundle')
+    check_seeds(stage, manifest, target_release)
+    tls = {name: stage / 'reconfigure' / name for name in WALL_TLS if (stage / 'reconfigure' / name).is_file()}
+    reviewed_serving_pair = any(item.get('source_path') == 'approved-tls/wall.crt'
+                                for item in manifest['files'])
+    verify_wall_tls(tls, require_ccvm=reviewed_serving_pair)
+    tls_dir = GRAFANA + '/tls/'
+    root_ca = tls_dir + 'rootCA.crt'
+    cert, key = tls_dir + 'wall.crt', tls_dir + 'wall.key'
+    site_ca = target_at(root, root_ca)
+    site_pair = {name: target_at(root, name) for name in (cert, key)}
+    different_site_cert = site_pair[cert].exists() and cert in tls and file_digest(site_pair[cert]) != file_digest(tls[cert])
+    if any(name in tls and not target.exists() for name, target in site_pair.items()):
+        pair = {name: target if target.exists() else tls[name] for name, target in site_pair.items()}
+        verify_wall_tls({root_ca: site_ca if site_ca.exists() else tls[root_ca], **pair})
+    plan = {}
+    kept = []
+    for item in manifest['files']:
+        payload = item['path']
+        relative = payload.removeprefix('reconfigure/')
+        policy = item.get('policy')
+        if relative == CONFIG and item.get('transformation') == 'reference-site-mold-db-password-file':
+            yaml_path = NETDIVE + '/netdive.yml'
+            model = read_yaml(source_at(root, yaml_path).read_text(), yaml_path)
+            password_file = model.get('mold', {}).get('db', {}).get('passwordFile')
+            if password_file is None:
+                keep_legacy_mold_access(source_at(root, CONFIG), stage / payload)
+            elif not isinstance(password_file, str) or not password_file.startswith('/'):
+                fail('The deployed Netdive configuration needs an absolute Mold DB passwordFile')
+            elif not source_at(root, password_file[1:]).read_text().strip():
+                fail('The deployed Netdive Mold DB password file is empty')
+        if policy in {'reference-scvm-only', 'stage-python-wheel', 'review-provisioning-resources'}:
+            kept.append(payload)
+            continue
+        if policy and policy not in {
+            'install-seed-for-config-wall-initDB', 'review-bootstrap-source',
+            'replace-product-plugin', 'merge-approved-prometheus-rules', 'install-missing-wall-tls',
+            'install-bundled-site-port-helper',
+        }:
+            kept.append(payload)
+            continue
+        destination = target_at(root, relative)
+        if different_site_cert and relative in {tls_dir + 'wall.cnf', tls_dir + 'wall.csr'}:
+            kept.append(payload)
+            continue
+        if ((relative.startswith(PROMTAIL + '/') and relative.endswith('-config.yaml'))
+                or policy in {'merge-approved-prometheus-rules', 'install-missing-wall-tls'}) and destination.exists():
+            kept.append(payload)
+            continue
+        plan[relative] = (stage / payload, int(item['mode'], 8), item['uid'], item['gid'])
+    stage_ccvm_config(plan[CONFIG][0], manifest['role'].removesuffix('-ccvm'),
+                      target_release if 'target_releases' in manifest else None)
+    config = plan[CONFIG][0].read_text()
+    if 'ROOT_CA_CERT_PATH' in config and 'configTrustStore()' in config and not (site_ca.exists() or root_ca in plan):
+        fail('Wall reconfiguration requires grafana/tls/rootCA.crt on the site or in the bundle')
+    for relative, (source, *_metadata) in plan.items():
+        if relative.startswith(WALL + '/python/') and relative.endswith('.py'):
+            check_monitoring_data_removal(source.read_text())
+    helper = plan[PORT_HELPER][0] if PORT_HELPER in plan else TOOL / 'site_ports.py'
+    compile(helper.read_bytes(), str(helper), 'exec')
+    plan.setdefault(PORT_HELPER, (helper, 0o644, 0, 0))
+    return plan, sorted(kept)
+
+
+def check_target_release(manifest, release, root):
+    if 'target_releases' not in manifest:
+        if manifest['role'] != release + '-ccvm':
+            fail('Bundle release differs from the selected CCVM release')
+        return
+    if release not in manifest['target_releases'] or release != site_ports.read_site_release(root / 'etc/os-release'):
+        fail('Selected target release differs from the deployed CCVM or the common bundle target list')
+
+
+def check_common_loki(stage):
+    binary = WALL + '/loki/loki'
+    candidate = stage / binary
+    if file_digest(candidate) == file_digest(Path('/') / binary):
+        return
+    listeners = site_ports.ListenerCheck()
+    _, argv, _ = listeners.service('loki.service')
+    result = subprocess.run([str(candidate), *argv[1:], '-verify-config=true'], check=False, timeout=30,
+                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if result.returncode:
+        fail('The common Loki executable rejected the deployed site configuration')
+
+
+def keep_legacy_mold_access(installed, staged):
+    tree = ast.parse(installed.read_text())
+    credentials = []
+    for function in tree.body:
+        if not isinstance(function, ast.FunctionDef) or function.name != 'configMoldUserDashboard':
+            continue
+        assignments = [node.value for node in function.body if isinstance(node, ast.Assign)
+                       and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)
+                       and node.targets[0].id == 'mold_db_auth']
+        for node in ast.walk(function):
+            if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                    and node.func.attr == 'connect' and isinstance(node.func.value, ast.Name) and node.func.value.id == 'pymysql'):
+                continue
+            for keyword in node.keywords:
+                value = keyword.value
+                if (keyword.arg is None and isinstance(value, ast.Dict) and len(value.keys) == 1
+                        and isinstance(value.keys[0], ast.Constant) and value.keys[0].value == 'password'
+                        and isinstance(value.values[0], ast.Name) and value.values[0].id == 'mold_db_auth'
+                        and len(assignments) == 1):
+                    value = assignments[0]
+                elif keyword.arg != 'password':
+                    continue
+                if isinstance(value, ast.Constant) and isinstance(value.value, str) and value.value:
+                    credentials.append(value.value)
+    if len(credentials) != 1:
+        fail('Cannot reuse the deployed Wall Mold DB connection')
+    original = staged.read_text()
+    block = re.compile(r'(?m)^    with open\("/' + re.escape(NETDIVE) + r'/netdive\.yml", encoding="utf-8"\) as config:\n'
+                       r'        mold_db_config = yaml\.safe_load\(config\)\["mold"\]\["db"\]\n'
+                       r'    with open\(mold_db_config\["passwordFile"\], encoding="utf-8"\) as credential:\n'
+                       r'        mold_db_auth = credential\.read\(\)\.strip\(\)\n')
+    updated, count = block.subn(lambda _: f'    mold_db_auth = {credentials[0]!r}\n', original)
+    if count != 1:
+        fail('Unexpected staged Mold DB connection')
+    staged.write_text(updated)
+
+
+def copy_file(source, destination, mode, uid, gid, metadata=None):
+    with source.open('rb') as original, tempfile.NamedTemporaryFile(
+        dir=destination.parent, prefix='.' + destination.name + '.', delete=False,
+    ) as output:
+        temporary = Path(output.name)
+        try:
+            shutil.copyfileobj(original, output)
+            output.flush()
+            os.fchown(output.fileno(), uid, gid)
+            if metadata:
+                shutil.copystat(metadata, temporary, follow_symlinks=False)
+            os.fchmod(output.fileno(), mode)
+            os.fsync(output.fileno())
+            temporary.replace(destination)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def snapshot_files(root, backup, paths):
+    records = {}
+    for relative in sorted(set(paths)):
+        original = target_at(root, relative)
+        if not original.exists():
+            records[relative] = None
+            continue
+        attributes = original.stat()
+        copy = backup / 'files' / relative
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(original, copy)
+        checksum = file_digest(copy)
+        if file_digest(original) != checksum:
+            fail(f'Target changed during backup: {relative}')
+        records[relative] = {'sha256': checksum, 'mode': stat.S_IMODE(attributes.st_mode),
+                             'uid': attributes.st_uid, 'gid': attributes.st_gid, 'size': attributes.st_size}
+    return records
+
+
+def backup_grafana(root, backup):
+    database = source_at(root, LIVE_DB)
+    target = backup / 'grafana.db'
+    with closing(sqlite3.connect(database.as_uri() + '?mode=ro', uri=True)) as source:
+        with closing(sqlite3.connect(target)) as destination:
+            source.backup(destination)
+            if list(destination.execute('PRAGMA quick_check')) != [('ok',)]:
+                fail('Grafana backup failed SQLite quick_check')
+
+
+def label(path):
+    if Path('/sys/fs/selinux/enforce').exists():
+        subprocess.run(['restorecon', str(path)], check=True)
+
+
+def check_install_space(root, plan, records):
+    filesystems = {}
+    for relative, (source, *_metadata) in plan.items():
+        parent = target_at(root, relative).parent
+        while not parent.exists():
+            parent = parent.parent
+        device = parent.stat().st_dev
+        mount, growth, scratch = filesystems.get(device, (parent, 0, 0))
+        old_size = records[relative]['size'] if records[relative] else 0
+        new_size = source.stat().st_size
+        filesystems[device] = (mount, growth + max(new_size - old_size, 0), max(scratch, old_size, new_size))
+    for parent, growth, scratch in filesystems.values():
+        if shutil.disk_usage(parent).free < growth + scratch:
+            fail(f'Insufficient space for replacement and rollback under {parent}')
+
+
+def install_files(root, plan, records, touched, install_label=label):
+    for relative, (source, mode, uid, gid) in sorted(plan.items()):
+        target = target_at(root, relative, create_parents=True)
+        old = records[relative]
+        if target.exists() != (old is not None) or (old and file_digest(target) != old['sha256']):
+            fail(f'Target changed after backup: {relative}')
+        checksum = file_digest(source)
+        if old and old['sha256'] == checksum and (relative != PROFILE or old['mode'] == 0o600):
+            continue
+        if old:
+            mode = old['mode'] if relative != PROFILE else 0o600
+            uid, gid = old['uid'], old['gid']
+        touched.append(relative)
+        copy_file(source, target, mode, uid, gid, target if old else None)
+        install_label(target)
+        if file_digest(target) != checksum:
+            fail(f'Installed checksum mismatch: {relative}')
+
+
+def restore_files(root, backup, records, touched):
+    errors = []
+    for relative in reversed(touched):
+        try:
+            target = target_at(root, relative)
+            old = records[relative]
+            if old is None:
+                target.unlink(missing_ok=True)
+            else:
+                source = backup / 'files' / relative
+                if file_digest(source) != old['sha256']:
+                    fail(f'Backup checksum mismatch: {relative}')
+                copy_file(source, target, old['mode'], old['uid'], old['gid'], source)
+        except (BundleError, OSError) as error:
+            errors.append(f'{relative}: {error}')
+    return errors
+
+
+def active_units():
+    active = []
+    for unit in CCVM_WALL_UNITS:
+        state = subprocess.check_output(['systemctl', 'show', '--property=ActiveState', '--value', unit],
+                                        text=True, timeout=10).strip()
+        if state == 'active':
+            active.append(unit)
+        elif state != 'inactive':
+            fail(f'Wall unit is not in a stable active or inactive state: {unit} ({state})')
+    return active
+
+
+def systemctl(command, *units):
+    if units:
+        subprocess.run(['systemctl', command, *units], check=True, timeout=120)
+
+
+def run_apply(root, backup, plan, profile, kept):
+    staged = backup / 'verified.site-ports.json'
+    site_ports.write_pending_profile(profile, staged)
+    plan[PROFILE] = (staged, 0o600, 0, 0)
+    for profile_path in (PROFILE, GRAFANA + '/conf/defaults.ini', LIVE_DB):
+        target_at(root, profile_path)
+    properties = source_at(root, WALL + '/properties')
+    shutil.copytree(properties, backup / 'properties', symlinks=True)
+    current_yaml = Path(profile['scrape_file']).relative_to('/').as_posix()
+    records = snapshot_files(root, backup, [*plan, current_yaml, GRAFANA + '/conf/defaults.ini',
+                                            NETDIVE + '/netdive.yml', PROMTAIL + '/promtail-local-config.yaml'])
+    active = active_units()
+    inventory = {'files': records, 'install': sorted(plan), 'preserved_payloads': kept, 'active_units': active}
+    (backup / 'files.json').write_text(json.dumps(inventory, indent=2, sort_keys=True) + '\n')
+    touched = []
+    try:
+        # Let the log shipper flush while its Loki receiver is still running.
+        if 'promtail.service' in active:
+            systemctl('stop', 'promtail.service')
+        systemctl('stop', *(unit for unit in active if unit != 'promtail.service'))
+        if active_units():
+            fail('A CCVM Wall service is still active before the file replacement')
+        backup_grafana(root, backup)
+        check_install_space(root, plan, records)
+        install_files(root, plan, records, touched)
+        script = target_at(root, CONFIG)
+        role_args = [value for role in ('ccvm', 'cube', 'scvm') if profile['hosts'][role]
+                     for value in ['--' + role, *profile['hosts'][role]]]
+        result = subprocess.check_output([sys.executable, '-B', str(script), 'checkSitePorts', *role_args],
+                                         text=True, timeout=30)
+        if result.strip() != 'ready':
+            fail('Installed config_wall.py did not validate the saved port profile')
+    except BaseException:
+        errors = restore_files(root, backup, records, touched)
+        if not errors:
+            try:
+                systemctl('start', *active)
+            except (OSError, subprocess.SubprocessError) as error:
+                errors.append(f'Starting the original CCVM Wall services: {error}')
+        for error in errors:
+            print(f'Rollback incomplete: {error}', file=sys.stderr)
+        raise
+    return len(touched)
+
+
+def handle_interrupt(signum, frame):
+    raise KeyboardInterrupt
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest='command', required=True)
+    commands.add_parser('capture', help='print the read-only port preflight')
+    commands.add_parser('prepare', help='validate and save the port profile only')
+    apply = commands.add_parser('apply', help='verify, back up and replace approved CCVM files')
+    apply.add_argument('bundle', type=Path)
+    apply.add_argument('--release', choices=RELEASES, default='diplo', help='target Wall CCVM release')
+    apply.add_argument('--backup-dir', required=True, type=Path, help='existing site-local backup parent directory')
+    args = parser.parse_args(argv)
+    if args.command in {'capture', 'prepare'}:
+        return site_ports.main([args.command])
+    if platform.system() != 'Linux' or platform.machine() != 'x86_64' or os.geteuid() != 0:
+        parser.error('apply requires an x86_64 Linux CCVM administrator')
+    backup = None
+    signal.signal(signal.SIGTERM, handle_interrupt)
+    try:
+        root = Path('/')
+        parent = args.backup_dir.resolve(strict=True)
+        bundle = args.bundle.resolve(strict=True)
+        if not parent.is_dir() or any(parent == path or path in parent.parents for path in (
+            Path('/') / WALL, Path('/') / NETDIVE, bundle,
+        )):
+            fail('Choose an existing backup directory outside the Wall, Netdive and bundle directories')
+        with site_ports.update_lock(source_at(root, WALL + '/properties')):
+            with tempfile.TemporaryDirectory(prefix='wall-stage-', dir=parent) as directory:
+                stage = Path(directory)
+                manifest = verify_bundle(bundle, stage=stage)
+                check_target_release(manifest, args.release, root)
+                plan, kept = deployment_plan(root, stage, manifest, args.release)
+                profile = site_ports.capture()
+                if 'target_releases' in manifest:
+                    profile['target_release'] = args.release
+                    check_common_loki(stage)
+                retain_auth = manifest['components']['grafana-product-db'].get('retain_template_auth', False)
+                if retain_auth:
+                    profile['retain_template_auth'] = True
+                elif profile.get('grafana_disable_initial_admin_creation'):
+                    fail('Grafana initial admin creation is disabled by the site configuration')
+                backup = Path(tempfile.mkdtemp(prefix='wall-backup-', dir=parent))
+                print(f'Backup: {backup}', flush=True)
+                count = run_apply(root, backup, plan, profile, kept)
+    except (OSError, ValueError, KeyError, TypeError, SyntaxError, EOFError, sqlite3.Error, tarfile.TarError,
+            subprocess.SubprocessError, KeyboardInterrupt) as error:
+        print(f'Wall update failed: {error or type(error).__name__}', file=sys.stderr)
+        if backup:
+            print(f'Backup retained at {backup}', file=sys.stderr)
+        return 1
+    print(f'Replaced or added {count} files. Run the existing Cube Cockpit monitoring configuration.')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

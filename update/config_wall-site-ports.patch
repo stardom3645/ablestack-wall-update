@@ -1,0 +1,72 @@
+diff --git a/config_wall.py b/config_wall.py
+--- a/config_wall.py
++++ b/config_wall.py
+@@ -81,3 +81,3 @@
+     parser.add_argument('action', choices=[
+-                        'config', 'update', 'glueDsUpdate'], help='choose one of the actions')
++                        'config', 'update', 'glueDsUpdate', 'checkSitePorts'], help='choose one of the actions')
+     parser.add_argument('--cube', metavar='name', type=str,
+@@ -89,2 +89,4 @@
+ 
++    parser.add_argument('--site-ports', metavar='PATH', type=str,
++                        help='override the site port profile read by config')
+     return parser.parse_args()
+@@ -737,2 +739,12 @@
+     args = parseArgs()
++    site_profile = None
++    if args.site_ports or args.action in {'config', 'checkSitePorts', 'glueDsUpdate'}:
++        from site_ports import configure_grafana, load_config_profile, refresh_glue, restart_log_collection
++        try:
++            site_profile = load_config_profile(globals(), args)
++        except (OSError, ValueError, KeyError, TypeError) as error:
++            raise SystemExit('Invalid site port profile: ' + str(error)) from None
++    if args.action == 'checkSitePorts':
++        print('ready')
++        return
+     if (args.action) == 'config':
+@@ -743,8 +755,14 @@
+                 configYaml(args.cube, args.ccvm, args.scvm)
+-                configIni(args.ccvm)
+-                configDS(args.scvm)
+-                configSkydiveLink(args.ccvm)
++                if site_profile:
++                    configure_grafana(globals(), args, site_profile)
++                else:
++                    configIni(args.ccvm)
++                    configDS(args.scvm)
++                    configSkydiveLink(args.ccvm)
+                 configMoldUserDashboard()
+ 
+-                json.loads(sh.python3("/usr/share/ablestack/ablestack-wall/python/config_loki.py","config", "--ccvm", args.ccvm, "--cube", args.cube, "--scvm", args.scvm))
++                if site_profile:
++                    restart_log_collection(globals(), args)
++                else:
++                    json.loads(sh.python3("/usr/share/ablestack/ablestack-wall/python/config_loki.py","config", "--ccvm", args.ccvm, "--cube", args.cube, "--scvm", args.scvm))
+ 
+@@ -762,8 +780,14 @@
+                 configYaml(args.cube, args.ccvm)
+-                configIni(args.ccvm)
+-                configDS()
+-                configSkydiveLink(args.ccvm)
++                if site_profile:
++                    configure_grafana(globals(), args, site_profile)
++                else:
++                    configIni(args.ccvm)
++                    configDS()
++                    configSkydiveLink(args.ccvm)
+                 configMoldUserDashboard()
+ 
+-                configLokiPromtail(args.ccvm, args.cube)
++                if site_profile:
++                    restart_log_collection(globals(), args)
++                else:
++                    configLokiPromtail(args.ccvm, args.cube)
+ 
+@@ -827,3 +851,6 @@
+         try:
+-            gluePrometheusIpUpdate()
++            if site_profile:
++                refresh_glue(globals(), site_profile)
++            else:
++                gluePrometheusIpUpdate()
+             ret = createReturn(code=200, val="success Glue prometheus ip update")
