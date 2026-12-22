@@ -2,13 +2,13 @@
 set -euo pipefail
 umask 077
 
-if (( $# < 1 || $# > 2 )); then
-    printf 'Usage: %s APPROVED_INPUT_DIR [OUTPUT_DIR]\n' "${0##*/}" >&2
+if (( $# > 2 )); then
+    printf 'Usage: %s [APPROVED_INPUT_DIR [OUTPUT_DIR]]\n' "${0##*/}" >&2
     exit 2
 fi
 
 package_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
-input_dir=$(cd -- "$1" && pwd -P)
+input_dir=$(cd -- "${1:-/var/tmp/wall-inputs}" && pwd -P)
 output_dir=$(cd -- "${2:-/var/tmp}" && pwd -P)
 inventory=$(mktemp)
 trap 'rm -f -- "$inventory"' EXIT

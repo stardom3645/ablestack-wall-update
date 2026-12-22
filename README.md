@@ -20,7 +20,7 @@ curl -fL https://github.com/stardom3645/ablestack-wall-update/archive/refs/heads
   cd ablestack-wall-update-main
 ```
 
-사내에서 승인한 DB와 설정을 예를 들어 `/var/tmp/wall-inputs`에 준비합니다. 제품 DB와 TLS 파일은 사내 보관본을 사용합니다.
+사내에서 승인한 DB와 설정을 기본 입력 경로인 `/var/tmp/wall-inputs`에 준비합니다. 제품 DB와 TLS 파일은 사내 보관본을 사용합니다.
 
 ```text
 /var/tmp/wall-inputs/
@@ -35,11 +35,13 @@ curl -fL https://github.com/stardom3645/ablestack-wall-update/archive/refs/heads
 
 `reconfigure-plan.json`에는 템플릿 파일과 제품 DB의 승인 SHA-256을 기록합니다. `serving/`은 별도로 승인한 서버 인증서·키를 사용할 때 필요합니다. [승인 계획 작성](docs/PACKAGING.md)
 
-준비한 경로를 넘기면 사전 점검, 패키징, 체크섬 검증을 한 번에 실행하고 결과 디렉터리를 출력합니다. 출력 경로를 생략하면 `/var/tmp`에 생성합니다.
+인자 없이 실행하면 사전 점검, 패키징, 체크섬 검증을 한 번에 실행합니다. 검증을 통과한 결과는 `/var/tmp` 아래에 생성하고 경로를 출력합니다.
 
 ```bash
-./packaging/build-common-wall.sh /var/tmp/wall-inputs
+./packaging/build-common-wall.sh
 ```
+
+다른 경로를 사용할 때만 `./packaging/build-common-wall.sh INPUT_DIR OUTPUT_DIR`로 지정합니다. 출력 경로만 기본값을 쓸 경우 두 번째 인자는 생략할 수 있습니다.
 
 출력된 번들 디렉터리 전체를 접근이 제한된 사내 저장소로 복사합니다. 아래 번들 경로와 저장소 주소는 실제 값으로 바꿉니다.
 
