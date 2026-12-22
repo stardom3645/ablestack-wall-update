@@ -19,12 +19,19 @@ cd /usr/share/ablestack/ablestack-wall
 ./tools/wall-package/packaging/build-common-wall.sh
 ```
 
-도구를 갱신할 때는 Wall 설치 디렉터리에서 [GitHub 최신 소스](https://github.com/stardom3645/ablestack-wall-update/archive/refs/heads/main.tar.gz)를 같은 `./tools/wall-package`에 내려받습니다. 승인 목록은 그대로 사용합니다.
+도구 갱신부터 패키징까지 한 번에 하려면 아래 명령을 실행합니다. 템플릿에 Git을 설치할 필요 없이 `wget`과 `tar`를 사용합니다. `tools/wall-package`의 `packaging/`과 `update/`만 갱신하고 기존 승인 목록을 사용합니다.
 
 ```bash
-set -o pipefail
-curl -fLsS https://github.com/stardom3645/ablestack-wall-update/archive/refs/heads/main.tar.gz |
-  tar --no-same-owner --strip-components=1 -xzf - -C ./tools/wall-package
+(
+  set -e
+  cd /usr/share/ablestack/ablestack-wall
+  archive=$(mktemp)
+  trap 'rm -f -- "$archive"' EXIT
+  wget -O "$archive" https://github.com/stardom3645/ablestack-wall-update/archive/refs/heads/main.tar.gz
+  tar --no-same-owner --strip-components=1 --wildcards -xzf "$archive" \
+    -C ./tools/wall-package '*/packaging/*' '*/update/*'
+  ./tools/wall-package/packaging/build-common-wall.sh
+)
 ```
 
 스크립트는 `grafana/data/`에서 제품 DB를, `grafana/tls/`에서 인증서와 서버 키를 직접 읽습니다. `./tools/wall-package`에는 도구와 승인 목록만 둡니다. 검증한 번들은 `/var/tmp` 아래에 생성합니다. [템플릿 표준 경로](docs/PACKAGING.md#공통-번들-템플릿-표준-경로)
