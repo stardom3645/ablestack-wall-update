@@ -19,19 +19,17 @@ cd /usr/share/ablestack/ablestack-wall
 ./tools/wall-package/packaging/build-common-wall.sh
 ```
 
-도구 갱신부터 패키징까지 한 번에 하려면 아래 명령을 실행합니다. 템플릿에 Git을 설치할 필요 없이 `wget`과 `tar`를 사용합니다. `tools/wall-package`의 `packaging/`과 `update/`만 갱신하고 기존 승인 목록을 사용합니다.
+도구 갱신과 패키징을 한 번에 하려면 Wall 설치 디렉터리에서 다음을 실행합니다. 스크립트가 `wget`과 `tar`로 `packaging/`과 `update/`를 갱신한 뒤 기존 승인 목록으로 패키징합니다.
 
 ```bash
-(
-  set -e
-  cd /usr/share/ablestack/ablestack-wall
-  archive=$(mktemp)
-  trap 'rm -f -- "$archive"' EXIT
-  wget -O "$archive" https://github.com/stardom3645/ablestack-wall-update/archive/refs/heads/main.tar.gz
-  tar --no-same-owner --strip-components=1 --wildcards -xzf "$archive" \
-    -C ./tools/wall-package '*/packaging/*' '*/update/*'
-  ./tools/wall-package/packaging/build-common-wall.sh
-)
+./tools/wall-package/packaging/refresh-and-build.sh
+```
+
+이 스크립트가 없는 템플릿이라면 처음에만 아래 명령을 실행해 내려받습니다.
+
+```bash
+wget -nv -O ./tools/wall-package/packaging/refresh-and-build.sh https://raw.githubusercontent.com/stardom3645/ablestack-wall-update/main/packaging/refresh-and-build.sh &&
+  chmod 0755 ./tools/wall-package/packaging/refresh-and-build.sh
 ```
 
 스크립트는 `grafana/data/`에서 제품 DB를, `grafana/tls/`에서 인증서와 서버 키를 직접 읽습니다. `./tools/wall-package`에는 도구와 승인 목록만 둡니다. 검증한 번들은 `/var/tmp` 아래에 생성합니다. [템플릿 표준 경로](docs/PACKAGING.md#공통-번들-템플릿-표준-경로)
