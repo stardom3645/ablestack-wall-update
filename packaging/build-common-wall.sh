@@ -48,18 +48,17 @@ printf '생성 파일: wall-payload.tar.gz, manifest.json, SHA256SUMS\n' >&2
 
 bundle_name=${bundle##*/}
 transfer_dir="/var/tmp/${bundle_name}-apply"
-tools_dir=$(dirname -- "$package_dir")
+update_dir="$(dirname -- "$package_dir")/update"
 
 {
-    printf '\n1. 템플릿에서 TARGET_CCVM을 업데이트할 CCVM 주소로 바꿔 복사하세요.\n'
-    printf '   HOST=root@TARGET_CCVM\n'
-    printf '   DEST=%q\n' "$transfer_dir"
-    printf '   cd %q &&\n' "$tools_dir"
-    printf '   ssh "$HOST" "mkdir -m 0700 -- $DEST" &&\n'
+    printf '\n1. 템플릿에서 복사 (두 명령의 TARGET_CCVM을 대상 주소로 변경)\n\n'
+    printf "   ssh root@TARGET_CCVM 'mkdir -m 0700 -- %s' &&\n" "$transfer_dir"
     printf '   scp -pr %q \\\n' "$bundle"
-    printf '     packaging update "$HOST:$DEST/"\n'
-    printf '\n2. 대상 CCVM에 root로 접속해 적용하세요.\n'
+    printf '     %q \\\n' "$package_dir"
+    printf '     %q \\\n' "$update_dir"
+    printf '     root@TARGET_CCVM:%s/\n' "$transfer_dir"
+    printf '\n2. 대상 CCVM의 root 터미널에서 적용\n\n'
     printf '   cd %q &&\n' "$transfer_dir"
     printf '   ./update/update-wall.sh apply %q\n' "./$bundle_name"
-    printf '\n3. 적용 성공 후 Cube Cockpit에서 모니터링 센터 구성을 실행하세요.\n'
+    printf '\n3. 적용 성공 후 브라우저에서 Cube Cockpit을 열고 모니터링 센터 구성을 실행하세요.\n'
 } >&2
