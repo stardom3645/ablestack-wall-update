@@ -48,16 +48,18 @@ printf '생성 파일: wall-payload.tar.gz, manifest.json, SHA256SUMS\n' >&2
 
 bundle_name=${bundle##*/}
 transfer_dir="/var/tmp/${bundle_name}-apply"
-update_dir="$(dirname -- "$package_dir")/update"
+tools_dir=$(dirname -- "$package_dir")
 
 {
     printf '\n1. 템플릿에서 TARGET_CCVM을 업데이트할 CCVM 주소로 바꿔 복사하세요.\n'
-    printf "   ssh root@TARGET_CCVM 'mkdir -m 0700 -- %s' &&\n" "$transfer_dir"
-    printf '   scp -pr %q %q %q root@TARGET_CCVM:%s/\n' "$bundle" "$package_dir" "$update_dir" "$transfer_dir"
-    printf '\n2. 대상 CCVM에 root로 접속해 적용하세요. Diplo이면 --release diplo로 바꾸세요.\n'
+    printf '   HOST=root@TARGET_CCVM\n'
+    printf '   DEST=%q\n' "$transfer_dir"
+    printf '   cd %q &&\n' "$tools_dir"
+    printf '   ssh "$HOST" "mkdir -m 0700 -- $DEST" &&\n'
+    printf '   scp -pr %q \\\n' "$bundle"
+    printf '     packaging update "$HOST:$DEST/"\n'
+    printf '\n2. 대상 CCVM에 root로 접속해 적용하세요.\n'
     printf '   cd %q &&\n' "$transfer_dir"
-    printf '   mkdir -p -m 0700 /var/backups/ablestack-wall &&\n'
-    printf '   ./update/update-wall.sh apply %q --release europa --backup-dir /var/backups/ablestack-wall\n' "./$bundle_name"
-    printf '   적용 도구가 번들을 검증하고 기존 사이트 포트를 확인한 뒤 백업과 파일 교체를 진행합니다.\n'
+    printf '   ./update/update-wall.sh apply %q\n' "./$bundle_name"
     printf '\n3. 적용 성공 후 Cube Cockpit에서 모니터링 센터 구성을 실행하세요.\n'
 } >&2

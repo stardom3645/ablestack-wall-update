@@ -114,9 +114,27 @@ class ApplyTest(unittest.TestCase):
             wall_update.check_target_release(manifest, 'europa', self.root)
         with self.assertRaisesRegex(ValueError, 'Bundle release differs'):
             wall_update.check_target_release({'role': 'europa-ccvm'}, 'diplo', self.root)
+        self.assertEqual(wall_update.check_target_release(manifest, None, self.root), 'diplo')
         self.write('etc/os-release', b'PRETTY_NAME="Rocky Linux"\n')
         self.write(wall_update.WALL + '/properties/wall-release', b'europa\n')
         wall_update.check_target_release(manifest, 'europa', self.root)
+        self.assertEqual(wall_update.check_target_release(manifest, None, self.root), 'europa')
+        self.assertEqual(wall_update.check_target_release({'role': 'europa-ccvm'}, None, self.root), 'europa')
+        with self.assertRaisesRegex(ValueError, 'Bundle release differs'):
+            wall_update.check_target_release({'role': 'diplo-ccvm'}, None, self.root)
+        with self.assertRaisesRegex(ValueError, 'not supported by this common bundle'):
+            wall_update.check_target_release(dict(manifest, target_releases=['diplo']), None, self.root)
+
+    def test_auto_release_rejects_mold_version_only_and_conflicting_ccvm_markers(self):
+        manifest = {'role': 'europa-ccvm', 'target_releases': ['diplo', 'europa']}
+        self.write('etc/os-release', b'PRETTY_NAME="Rocky Linux"\n')
+        self.write('usr/share/cloudstack-management/webapp/config.json', b'{"buildVersion": "V4.0-4.0.15"}')
+        with self.assertRaisesRegex(ValueError, 'Cannot identify a single deployed Wall release'):
+            wall_update.check_target_release(manifest, None, self.root)
+        self.write('etc/os-release', b'PRETTY_NAME="ABLESTACK Diplo"\n')
+        self.write(wall_update.WALL + '/properties/wall-release', b'europa\n')
+        with self.assertRaisesRegex(ValueError, 'Cannot identify a single deployed Wall release'):
+            wall_update.check_target_release(manifest, None, self.root)
 
     def test_common_mold_dashboard_update_uses_the_site_database_port(self):
         source = '''def configMoldUserDashboard():

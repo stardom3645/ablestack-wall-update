@@ -19,10 +19,12 @@
 기존 대상 CCVM의 작업 시간에 관리자 권한으로 실행한다. 백업 상위 경로는 기존 Wall·Netdive 설치 디렉터리와 수집 데이터 마운트 밖에 있는 사이트 전용 디렉터리를 사용한다.
 
 ```sh
-./update/update-wall.sh apply /path/to/wall-reconfigure-bundle --backup-dir /path/to/site-backups
+./update/update-wall.sh apply /path/to/wall-reconfigure-bundle
 ```
 
-Europa는 `apply --release europa`를 지정한다. 적용에서 선택한 릴리즈와 번들 역할이 일치해야 한다.
+대상 릴리즈는 `/etc/os-release`와 기존 Wall의 `properties/wall-release`에서 판별한다. 값을 특정할 수 없거나 서로 충돌하거나 번들이 대상 릴리즈를 지원하지 않으면 파일 교체 전에 중단한다. 기존 자동화의 `--release diplo`와 `--release europa` 옵션도 사용할 수 있으며 공통 번들은 명시한 값과 감지 결과를 대조한다.
+
+기본 백업 경로는 `/var/backups/ablestack-wall`이다. 다른 경로가 필요하면 기존 디렉터리를 `--backup-dir`로 지정한다.
 
 `apply`는 번들을 검증하고 포트 사전 점검을 실행한 뒤 기존 파일과 프로필을 백업한다. 이후 대상 CCVM에서 활성 상태인 Wall 유닛(Grafana·Prometheus·Loki·Promtail·Exporter·Netdive Analyzer)을 정지하고 Grafana DB의 SQLite 백업을 완료한 뒤 제품 파일을 교체한다. CCVM의 Mold나 데이터베이스 서비스, VM 전원, Cube 호스트는 `apply`의 서비스 제어 범위에 포함되지 않는다. 기존 `properties/`의 내용은 보존하면서 검증한 포트 프로필만 갱신한다.
 

@@ -1,4 +1,4 @@
-"""Install a verified Diplo reconfiguration bundle on an existing CCVM."""
+"""Install a verified Wall reconfiguration bundle on an existing CCVM."""
 
 import argparse
 import ast
@@ -33,6 +33,7 @@ CONFIG = WALL_CONFIG
 PORT_HELPER = SITE_PORTS_HELPER
 PROFILE = site_ports.PENDING_PROFILE.relative_to('/').as_posix()
 LIVE_DB = GRAFANA + '/data/grafana.db'
+DEFAULT_BACKUP_DIR = Path('/var/backups/ablestack-wall')
 CCVM_WALL_UNITS = tuple(UNITS.values())
 SEED_COLUMNS = {
     'dashboard': {'id', 'org_id', 'is_folder', 'data'},
@@ -265,12 +266,17 @@ def check_mold_access(root, staged, native_config):
 
 
 def check_target_release(manifest, release, root):
-    if 'target_releases' not in manifest:
-        if manifest['role'] != release + '-ccvm':
-            fail('Bundle release differs from the selected CCVM release')
-        return
-    if release not in manifest['target_releases'] or release != site_ports.read_site_release(root / 'etc/os-release'):
-        fail('Selected target release differs from the deployed CCVM or the common bundle target list')
+    if 'target_releases' in manifest or release is None:
+        detected = site_ports.read_site_release(root / 'etc/os-release')
+        if release is not None and release != detected:
+            fail('Selected target release differs from the deployed CCVM')
+        release = detected
+    if 'target_releases' in manifest:
+        if release not in manifest['target_releases']:
+            fail('CCVM release is not supported by this common bundle')
+    elif manifest['role'] != release + '-ccvm':
+        fail('Bundle release differs from the selected CCVM release')
+    return release
 
 
 def check_common_loki(stage):
@@ -501,8 +507,8 @@ def main(argv=None):
     commands.add_parser('prepare', help='validate and save the port profile only')
     apply = commands.add_parser('apply', help='verify, back up and replace approved CCVM files')
     apply.add_argument('bundle', type=Path)
-    apply.add_argument('--release', choices=RELEASES, default='diplo', help='target Wall CCVM release')
-    apply.add_argument('--backup-dir', required=True, type=Path, help='existing site-local backup parent directory')
+    apply.add_argument('--release', choices=RELEASES, help='target Wall CCVM release (default: auto-detect)')
+    apply.add_argument('--backup-dir', type=Path, help=f'existing site-local backup directory (default: {DEFAULT_BACKUP_DIR})')
     args = parser.parse_args(argv)
     if args.command in {'capture', 'prepare'}:
         return site_ports.main([args.command])
@@ -512,21 +518,26 @@ def main(argv=None):
     signal.signal(signal.SIGTERM, handle_interrupt)
     try:
         root = Path('/')
-        parent = args.backup_dir.resolve(strict=True)
         bundle = args.bundle.resolve(strict=True)
-        if not parent.is_dir() or any(parent == path or path in parent.parents for path in (
+        parent = (args.backup_dir or DEFAULT_BACKUP_DIR).resolve(strict=args.backup_dir is not None)
+        if any(parent == path or path in parent.parents for path in (
             Path('/') / WALL, Path('/') / NETDIVE, bundle,
         )):
             fail('Choose an existing backup directory outside the Wall, Netdive and bundle directories')
+        if args.backup_dir is None:
+            parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if not parent.is_dir():
+            fail('Choose a directory for Wall backups')
         with site_ports.update_lock(source_at(root, WALL + '/properties')):
             with tempfile.TemporaryDirectory(prefix='wall-stage-', dir=parent) as directory:
                 stage = Path(directory)
                 manifest = verify_bundle(bundle, stage=stage)
-                check_target_release(manifest, args.release, root)
-                plan, kept = deployment_plan(root, stage, manifest, args.release)
+                release = check_target_release(manifest, args.release, root)
+                print(f'Target CCVM release: {release}', flush=True)
+                plan, kept = deployment_plan(root, stage, manifest, release)
                 profile = site_ports.capture()
                 if 'target_releases' in manifest:
-                    profile['target_release'] = args.release
+                    profile['target_release'] = release
                     check_common_loki(stage)
                 retain_auth = manifest['components']['grafana-product-db'].get('retain_template_auth', False)
                 if retain_auth:
