@@ -121,6 +121,8 @@ bundle=$(./packaging/package-wall.sh build "${args[@]}" \
 - `wall-payload.tar.gz` — `manifest.json`과 `payload/` 아래 승인된 파일을 담습니다. `payload/usr/...`은 템플릿의 설치 경로를 나타내며 `payload/content/...`은 검토된 JSON 리소스입니다.
 - `SHA256SUMS` — manifest와 압축 파일의 SHA-256입니다. 출처 확인에는 신뢰할 수 있는 배포 경로에서 받은 체크섬을 사용합니다. 자체 체크섬 검사는 전자서명이 제공하는 발행자 인증과 다릅니다.
 
+`refresh-and-build.sh`와 `build-common-wall.sh`로 만든 공통 번들의 결과 폴더에는 적용에 필요한 `update/`와 `packaging/lib/`도 들어갑니다. 결과 폴더 전체를 복사하고 그 안에서 `./update/update-wall.sh apply .`를 실행합니다.
+
 빌드는 필수 경로, 실행 파일 형식과 읽기 권한, 사전 점검 이후 파일 변경, 저장 공간, 임시 결과물을 검사합니다. 실패한 빌드는 최종 출력 디렉터리를 게시하지 않습니다. `verify`는 아카이브를 파일시스템에 풀지 않고 manifest, 전체 해시, 각 파일의 해시·모드·소유자와 파일 목록을 비교합니다. 파일 capability, SELinux 라벨과 현장 유닛은 후속 업데이트 도구에서 별도로 검증할 항목입니다.
 
 ```bash
