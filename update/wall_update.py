@@ -497,9 +497,9 @@ def run_apply(root, backup, plan, profile, kept):
             try:
                 systemctl('start', *active)
             except (OSError, subprocess.SubprocessError) as error:
-                errors.append(f'Starting the original CCVM Wall services: {error}')
+                errors.append(f'기존 Wall 서비스 재시작 실패: {error}')
         for error in errors:
-            print(f'Rollback incomplete: {error}', file=sys.stderr)
+            print(f'복구 미완료: {error}', file=sys.stderr)
         raise
     return len(touched)
 
@@ -521,8 +521,9 @@ def main(argv=None):
     if args.command in {'capture', 'prepare'}:
         return site_ports.main([args.command])
     if platform.system() != 'Linux' or platform.machine() != 'x86_64' or os.geteuid() != 0:
-        parser.error('apply requires an x86_64 Linux CCVM administrator')
+        parser.error('apply는 x86_64 Linux CCVM에서 root로 실행하세요.')
     backup = None
+    step = '적용 준비'
     signal.signal(signal.SIGTERM, handle_interrupt)
     try:
         root = Path('/')
@@ -539,9 +540,13 @@ def main(argv=None):
         with site_ports.update_lock(source_at(root, WALL + '/properties')):
             with tempfile.TemporaryDirectory(prefix='wall-stage-', dir=parent) as directory:
                 stage = Path(directory)
+                step = '번들 검증'
+                print('[1/3] Wall 번들과 체크섬을 검증합니다.', flush=True)
                 manifest = verify_bundle(bundle, stage=stage)
+                step = '사이트 사전 점검'
+                print('[2/3] 대상 CCVM 릴리즈와 기존 사이트 포트를 확인합니다.', flush=True)
                 release, manual_release = check_target_release(manifest, args.release, root)
-                print(f'Target CCVM release: {release}', flush=True)
+                print(f'      대상 릴리즈: {release.capitalize()}', flush=True)
                 plan, kept = deployment_plan(root, stage, manifest, release)
                 probe_args = []
                 if manual_release and 'target_releases' in manifest:
@@ -576,8 +581,9 @@ def main(argv=None):
                     profile['retain_template_auth'] = True
                 elif profile.get('grafana_disable_initial_admin_creation'):
                     fail('Grafana initial admin creation is disabled by the site configuration')
+                step = '백업 및 파일 교체'
+                print('[3/3] 기존 구성을 백업하고 Wall 파일을 교체합니다.', flush=True)
                 backup = Path(tempfile.mkdtemp(prefix='wall-backup-', dir=parent))
-                print(f'Backup: {backup}', flush=True)
                 count = run_apply(root, backup, plan, profile, kept)
     except site_ports.ReleaseNotFound:
         print('대상 CCVM의 버전 정보를 찾을 수 없습니다. 실제 릴리즈를 확인한 뒤 --release를 지정해 다시 실행하세요.',
@@ -590,11 +596,15 @@ def main(argv=None):
         return 1
     except (OSError, ValueError, KeyError, TypeError, SyntaxError, EOFError, sqlite3.Error, tarfile.TarError,
             subprocess.SubprocessError, KeyboardInterrupt) as error:
-        print(f'Wall update failed: {error or type(error).__name__}', file=sys.stderr)
+        detail = '사용자가 작업을 중단했습니다.' if isinstance(error, KeyboardInterrupt) else error or type(error).__name__
+        print(f'\n{step} 단계에서 중단됐습니다.\n상세 오류: {detail}', file=sys.stderr)
         if backup:
-            print(f'Backup retained at {backup}', file=sys.stderr)
+            print(f'백업 작업 경로: {backup}', file=sys.stderr)
         return 1
-    print(f'Replaced or added {count} files. Run the existing Cube Cockpit monitoring configuration.')
+    print('\nWall 업데이트와 적용 후 검증을 완료했습니다.')
+    print(f'교체·추가한 파일: {count}개')
+    print(f'백업 위치: {backup}')
+    print('\n다음 단계는 브라우저에서 Cube Cockpit을 열고 모니터링 센터 구성을 실행하는 것입니다.')
     return 0
 
 

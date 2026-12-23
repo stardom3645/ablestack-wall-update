@@ -67,6 +67,7 @@ printf '구성: wall-payload.tar.gz, manifest.json, SHA256SUMS, 적용 도구\n'
     printf '\n1. 템플릿에서 파일 복사 (TARGET_CCVM을 대상 주소로 변경)\n\n'
     printf '   scp -p %q root@TARGET_CCVM:/var/tmp/\n' "$archive"
     printf '\n2. 대상 CCVM의 root 터미널에서 풀고 적용\n\n'
+    printf "   echo 'Wall 패키지를 풉니다.' &&\n"
     printf '   tar --keep-old-files -xf %q -C /var/tmp &&\n' "/var/tmp/$archive_name"
     printf '   cd %q &&\n' "/var/tmp/$bundle_name"
     printf '   ./update/update-wall.sh apply .\n'
