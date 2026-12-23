@@ -19,11 +19,17 @@ cd /usr/share/ablestack/ablestack-wall
 ./tools/wall-package/packaging/build-common-wall.sh
 ```
 
-도구 갱신과 패키징을 한 번에 하려면 Wall 설치 디렉터리에서 다음을 실행합니다. 스크립트가 `wget`과 `tar`로 `packaging/`과 `update/`를 갱신한 뒤 기존 승인 목록으로 패키징합니다.
+도구 갱신과 패키징을 한 번에 하려면 Wall 설치 디렉터리에서 다음을 실행합니다.
 
 ```bash
 ./tools/wall-package/packaging/refresh-and-build.sh
 ```
+
+실행할 때마다 다음 순서로 진행합니다.
+
+1. GitHub `main`의 최신 도구를 `wget`으로 내려받아 임시 폴더에 풉니다. 템플릿에 Git을 설치할 필요가 없습니다.
+2. `tools/wall-package/packaging/`과 `tools/wall-package/update/`에서 같은 경로의 도구 파일은 교체하고 새 파일은 추가합니다. 기존 승인 목록과 템플릿의 제품 DB·인증서를 그대로 사용합니다.
+3. 갱신한 도구로 사전 점검, 번들 생성, 체크섬 검증을 실행합니다. 성공하면 `/var/tmp/europa-wall-…/` 아래의 새 번들 경로를 출력합니다. 사이트 적용은 아래의 별도 절차를 따릅니다.
 
 이 스크립트가 없는 템플릿이라면 처음에만 아래 명령을 실행해 내려받습니다.
 
