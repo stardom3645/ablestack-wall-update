@@ -43,6 +43,8 @@ scp -pr /var/tmp/europa-wall-YYYYMMDDTHHMMSSZ-ID release-user@artifacts.example.
 ssh release-user@artifacts.example.internal 'cd /srv/releases/wall/europa-wall-YYYYMMDDTHHMMSSZ-ID && sha256sum -c SHA256SUMS'
 ```
 
+사내 저장소에서 `sha256sum -c SHA256SUMS`가 모두 성공하면 Europa 템플릿의 `/var/tmp/europa-wall-…/` 결과 폴더만 삭제합니다. 다음 빌드에는 `tools/wall-package/`의 도구와 승인 목록을 그대로 사용합니다.
+
 사이트에 적용할 때는 [적용 및 Cockpit 재구성 안내](docs/SITE-PORT-PREFLIGHT.md)를 따릅니다.
 
 ## 기본 포트와 초기 로그인
