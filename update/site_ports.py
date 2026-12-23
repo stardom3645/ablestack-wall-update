@@ -22,6 +22,11 @@ WALL = Path('/usr/share/ablestack/ablestack-wall')
 PENDING_PROFILE = WALL / 'properties' / 'pending.site-ports.json'
 CLUSTER = Path('/etc/cluster.json')
 INITIAL_ADMIN = {'diplo': 'admin', 'europa': 'ablestack'}
+MOLD_CONFIG = Path('usr/share/cloudstack-management/webapp/config.json')
+MOLD_RELEASE_VERSION = re.compile(
+    r'v[0-9]+\.[0-9]+\.[0-9]+-(Diplo|Europa)-[0-9]{8}(?:-(?:ALPHA|BETA|RC)[0-9]+)?',
+    re.IGNORECASE,
+)
 PORT_NAMES = frozenset('''wall_prometheus libvirt_exporter node_exporter process_exporter
     blackbox_exporter ipmi_exporter license_exporter cube_service mold_service mold_db
     wall_grafana netdive_analyzer wall_loki'''.split())
@@ -53,14 +58,33 @@ def require(condition, message):
 
 
 def read_site_release(path=Path('/etc/os-release')):
-    values = dict(re.findall(r'^([A-Z_]+)=(.*)$', path.read_text(), re.MULTILINE))
+    root = path.parent.parent
+    try:
+        config = json.loads((root / MOLD_CONFIG).read_text(encoding='utf-8'))
+    except FileNotFoundError:
+        config = {}
+    except (json.JSONDecodeError, UnicodeError):
+        raise PortError('Invalid Mold webapp config.json') from None
+    require(isinstance(config, dict), 'Invalid Mold webapp config.json')
+    version = config.get('buildVersion')
+    match = MOLD_RELEASE_VERSION.fullmatch(version.strip()) if isinstance(version, str) else None
+    mold_release = match.group(1).lower() if match else None
+
+    try:
+        os_release = path.read_text()
+    except FileNotFoundError:
+        os_release = ''
+    values = dict(re.findall(r'^([A-Z_]+)=(.*)$', os_release, re.MULTILINE))
     names = ' '.join(values.get(key, '') for key in ('NAME', 'PRETTY_NAME', 'VERSION_CODENAME', 'VERSION')).lower()
     releases = {release for release in INITIAL_ADMIN if re.search(r'\b' + release + r'\b', names)}
-    marker = path.parent.parent / WALL.relative_to('/') / 'properties/wall-release'
+    marker = root / WALL.relative_to('/') / 'properties/wall-release'
     if marker.is_file():
         release = marker.read_text().strip().lower()
         require(release in INITIAL_ADMIN, 'Invalid configured Wall release')
         releases.add(release)
+    if mold_release:
+        require(not releases or releases == {mold_release}, 'Mold buildVersion conflicts with the deployed CCVM release')
+        return mold_release
     require(len(releases) == 1, 'Cannot identify a single deployed Wall release')
     return releases.pop()
 

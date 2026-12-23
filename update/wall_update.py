@@ -535,6 +535,17 @@ def main(argv=None):
                 release = check_target_release(manifest, args.release, root)
                 print(f'Target CCVM release: {release}', flush=True)
                 plan, kept = deployment_plan(root, stage, manifest, release)
+                if 'target_releases' in manifest and uses_template_wall_scripts(manifest):
+                    # Native helpers are installed verbatim. Check their release reader before stopping services.
+                    result = subprocess.run(
+                        [sys.executable, '-B', '-c',
+                         "import runpy, sys; print(runpy.run_path(sys.argv[1])['read_site_release']())",
+                         str(plan[PORT_HELPER][0])],
+                        capture_output=True, text=True, timeout=10,
+                    )
+                    if result.returncode or result.stdout.strip() != release:
+                        fail('The bundled site_ports.py cannot confirm the CCVM release. '
+                             'Build a bundle with a current template helper.')
                 profile = site_ports.capture()
                 if 'target_releases' in manifest:
                     profile['target_release'] = release

@@ -136,6 +136,20 @@ class ApplyTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Cannot identify a single deployed Wall release'):
             wall_update.check_target_release(manifest, None, self.root)
 
+    def test_auto_release_reads_the_codename_from_mold_build_version(self):
+        manifest = {'role': 'europa-ccvm', 'target_releases': ['diplo', 'europa']}
+        mold_config = 'usr/share/cloudstack-management/webapp/config.json'
+        for build_version, release in (
+            ('v4.5.0-Diplo-20261223', 'diplo'),
+            ('v4.7.5-Europa-20261223-RC1', 'europa'),
+        ):
+            with self.subTest(build_version=build_version):
+                self.write(mold_config, json.dumps({'buildVersion': build_version}).encode())
+                self.assertEqual(wall_update.check_target_release(manifest, None, self.root), release)
+        self.write('etc/os-release', b'PRETTY_NAME="ABLESTACK Diplo"\n')
+        with self.assertRaisesRegex(ValueError, 'Mold buildVersion conflicts'):
+            wall_update.check_target_release(manifest, None, self.root)
+
     def test_common_mold_dashboard_update_uses_the_site_database_port(self):
         source = '''def configMoldUserDashboard():
     connection = pymysql.connect(host='localhost', port=13306)
