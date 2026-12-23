@@ -6,6 +6,7 @@ import json
 import os
 import platform
 import re
+import shlex
 import shutil
 import signal
 import sqlite3
@@ -32,6 +33,7 @@ from wall_bundle import uses_template_wall_scripts, verify_bundle
 CONFIG = WALL_CONFIG
 PORT_HELPER = SITE_PORTS_HELPER
 PROFILE = site_ports.PENDING_PROFILE.relative_to('/').as_posix()
+RELEASE_MARKER = site_ports.RELEASE_MARKER.relative_to('/').as_posix()
 LIVE_DB = GRAFANA + '/data/grafana.db'
 DEFAULT_BACKUP_DIR = Path('/var/backups/ablestack-wall')
 CCVM_WALL_UNITS = tuple(UNITS.values())
@@ -266,17 +268,21 @@ def check_mold_access(root, staged, native_config):
 
 
 def check_target_release(manifest, release, root):
-    if 'target_releases' in manifest or release is None:
+    try:
         detected = site_ports.read_site_release(root / 'etc/os-release')
-        if release is not None and release != detected:
-            fail('Selected target release differs from the deployed CCVM')
-        release = detected
+    except site_ports.ReleaseNotFound:
+        if release is None:
+            raise
+        detected = None
+    if release is not None and detected is not None and release != detected:
+        fail('Selected target release differs from the deployed CCVM')
+    release = release or detected
     if 'target_releases' in manifest:
         if release not in manifest['target_releases']:
             fail('CCVM release is not supported by this common bundle')
     elif manifest['role'] != release + '-ccvm':
         fail('Bundle release differs from the selected CCVM release')
-    return release
+    return release, detected is None
 
 
 def check_common_loki(stage):
@@ -462,6 +468,8 @@ def run_apply(root, backup, plan, profile, kept):
     current_yaml = Path(profile['scrape_file']).relative_to('/').as_posix()
     records = snapshot_files(root, backup, [*plan, current_yaml, GRAFANA + '/conf/defaults.ini',
                                             NETDIVE + '/netdive.yml', PROMTAIL + '/promtail-local-config.yaml'])
+    if RELEASE_MARKER in plan and records[RELEASE_MARKER] is not None:
+        fail('A Wall release marker appeared during the update. Confirm the release and retry.')
     active = active_units()
     inventory = {'files': records, 'install': sorted(plan), 'preserved_payloads': kept, 'active_units': active}
     (backup / 'files.json').write_text(json.dumps(inventory, indent=2, sort_keys=True) + '\n')
@@ -532,15 +540,28 @@ def main(argv=None):
             with tempfile.TemporaryDirectory(prefix='wall-stage-', dir=parent) as directory:
                 stage = Path(directory)
                 manifest = verify_bundle(bundle, stage=stage)
-                release = check_target_release(manifest, args.release, root)
+                release, manual_release = check_target_release(manifest, args.release, root)
                 print(f'Target CCVM release: {release}', flush=True)
                 plan, kept = deployment_plan(root, stage, manifest, release)
+                probe_args = []
+                if manual_release and 'target_releases' in manifest:
+                    # The installed helper needs the same release for later Cockpit reconfiguration.
+                    probe_root = stage / 'manual-release'
+                    marker = probe_root / RELEASE_MARKER
+                    marker.parent.mkdir(parents=True)
+                    marker.write_text(release + '\n', encoding='utf-8')
+                    plan[RELEASE_MARKER] = (marker, 0o644, 0, 0)
+                    os_release = probe_root / 'etc/os-release'
+                    os_release.parent.mkdir()
+                    os_release.touch()
+                    probe_args = [str(os_release)]
                 if 'target_releases' in manifest and uses_template_wall_scripts(manifest):
                     # Native helpers are installed verbatim. Check their release reader before stopping services.
                     result = subprocess.run(
                         [sys.executable, '-B', '-c',
-                         "import runpy, sys; print(runpy.run_path(sys.argv[1])['read_site_release']())",
-                         str(plan[PORT_HELPER][0])],
+                             "from pathlib import Path; import runpy, sys; "
+                             "print(runpy.run_path(sys.argv[1])['read_site_release'](*map(Path, sys.argv[2:])))",
+                             str(plan[PORT_HELPER][0]), *probe_args],
                         capture_output=True, text=True, timeout=10,
                     )
                     if result.returncode or result.stdout.strip() != release:
@@ -558,6 +579,15 @@ def main(argv=None):
                 backup = Path(tempfile.mkdtemp(prefix='wall-backup-', dir=parent))
                 print(f'Backup: {backup}', flush=True)
                 count = run_apply(root, backup, plan, profile, kept)
+    except site_ports.ReleaseNotFound:
+        print('대상 CCVM의 버전 정보를 찾을 수 없습니다. 실제 릴리즈를 확인한 뒤 --release를 지정해 다시 실행하세요.',
+              file=sys.stderr)
+        for name in RELEASES:
+            command = ['./update/update-wall.sh', 'apply', str(args.bundle), '--release', name]
+            if args.backup_dir is not None:
+                command.extend(['--backup-dir', str(args.backup_dir)])
+            print(f'  {shlex.join(command)}', file=sys.stderr)
+        return 1
     except (OSError, ValueError, KeyError, TypeError, SyntaxError, EOFError, sqlite3.Error, tarfile.TarError,
             subprocess.SubprocessError, KeyboardInterrupt) as error:
         print(f'Wall update failed: {error or type(error).__name__}', file=sys.stderr)

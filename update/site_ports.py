@@ -20,6 +20,7 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, build_opener
 
 WALL = Path('/usr/share/ablestack/ablestack-wall')
 PENDING_PROFILE = WALL / 'properties' / 'pending.site-ports.json'
+RELEASE_MARKER = WALL / 'properties' / 'wall-release'
 CLUSTER = Path('/etc/cluster.json')
 INITIAL_ADMIN = {'diplo': 'admin', 'europa': 'ablestack'}
 MOLD_CONFIG = Path('usr/share/cloudstack-management/webapp/config.json')
@@ -52,6 +53,10 @@ class PortError(ValueError):
     pass
 
 
+class ReleaseNotFound(PortError):
+    pass
+
+
 def require(condition, message):
     if not condition:
         raise PortError(message)
@@ -77,7 +82,7 @@ def read_site_release(path=Path('/etc/os-release')):
     values = dict(re.findall(r'^([A-Z_]+)=(.*)$', os_release, re.MULTILINE))
     names = ' '.join(values.get(key, '') for key in ('NAME', 'PRETTY_NAME', 'VERSION_CODENAME', 'VERSION')).lower()
     releases = {release for release in INITIAL_ADMIN if re.search(r'\b' + release + r'\b', names)}
-    marker = root / WALL.relative_to('/') / 'properties/wall-release'
+    marker = root / RELEASE_MARKER.relative_to('/')
     if marker.is_file():
         release = marker.read_text().strip().lower()
         require(release in INITIAL_ADMIN, 'Invalid configured Wall release')
@@ -85,7 +90,9 @@ def read_site_release(path=Path('/etc/os-release')):
     if mold_release:
         require(not releases or releases == {mold_release}, 'Mold buildVersion conflicts with the deployed CCVM release')
         return mold_release
-    require(len(releases) == 1, 'Cannot identify a single deployed Wall release')
+    if not releases:
+        raise ReleaseNotFound('Cannot identify a single deployed Wall release')
+    require(len(releases) == 1, 'Conflicting deployed CCVM release indicators')
     return releases.pop()
 
 

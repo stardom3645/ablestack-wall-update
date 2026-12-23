@@ -114,12 +114,12 @@ class ApplyTest(unittest.TestCase):
             wall_update.check_target_release(manifest, 'europa', self.root)
         with self.assertRaisesRegex(ValueError, 'Bundle release differs'):
             wall_update.check_target_release({'role': 'europa-ccvm'}, 'diplo', self.root)
-        self.assertEqual(wall_update.check_target_release(manifest, None, self.root), 'diplo')
+        self.assertEqual(wall_update.check_target_release(manifest, None, self.root), ('diplo', False))
         self.write('etc/os-release', b'PRETTY_NAME="Rocky Linux"\n')
         self.write(wall_update.WALL + '/properties/wall-release', b'europa\n')
         wall_update.check_target_release(manifest, 'europa', self.root)
-        self.assertEqual(wall_update.check_target_release(manifest, None, self.root), 'europa')
-        self.assertEqual(wall_update.check_target_release({'role': 'europa-ccvm'}, None, self.root), 'europa')
+        self.assertEqual(wall_update.check_target_release(manifest, None, self.root), ('europa', False))
+        self.assertEqual(wall_update.check_target_release({'role': 'europa-ccvm'}, None, self.root), ('europa', False))
         with self.assertRaisesRegex(ValueError, 'Bundle release differs'):
             wall_update.check_target_release({'role': 'diplo-ccvm'}, None, self.root)
         with self.assertRaisesRegex(ValueError, 'not supported by this common bundle'):
@@ -129,12 +129,21 @@ class ApplyTest(unittest.TestCase):
         manifest = {'role': 'europa-ccvm', 'target_releases': ['diplo', 'europa']}
         self.write('etc/os-release', b'PRETTY_NAME="Rocky Linux"\n')
         self.write('usr/share/cloudstack-management/webapp/config.json', b'{"buildVersion": "V4.0-4.0.15"}')
-        with self.assertRaisesRegex(ValueError, 'Cannot identify a single deployed Wall release'):
+        with self.assertRaises(wall_update.site_ports.ReleaseNotFound):
             wall_update.check_target_release(manifest, None, self.root)
+        self.assertEqual(wall_update.check_target_release(manifest, 'diplo', self.root), ('diplo', True))
         self.write('etc/os-release', b'PRETTY_NAME="ABLESTACK Diplo"\n')
         self.write(wall_update.WALL + '/properties/wall-release', b'europa\n')
-        with self.assertRaisesRegex(ValueError, 'Cannot identify a single deployed Wall release'):
+        with self.assertRaisesRegex(ValueError, 'Conflicting deployed CCVM release indicators'):
+            wall_update.check_target_release(manifest, 'diplo', self.root)
+
+    def test_manual_release_without_version_files_must_match_the_bundle(self):
+        manifest = {'role': 'europa-ccvm', 'target_releases': ['europa']}
+        with self.assertRaises(wall_update.site_ports.ReleaseNotFound):
             wall_update.check_target_release(manifest, None, self.root)
+        self.assertEqual(wall_update.check_target_release(manifest, 'europa', self.root), ('europa', True))
+        with self.assertRaisesRegex(ValueError, 'not supported by this common bundle'):
+            wall_update.check_target_release(manifest, 'diplo', self.root)
 
     def test_auto_release_reads_the_codename_from_mold_build_version(self):
         manifest = {'role': 'europa-ccvm', 'target_releases': ['diplo', 'europa']}
@@ -145,7 +154,7 @@ class ApplyTest(unittest.TestCase):
         ):
             with self.subTest(build_version=build_version):
                 self.write(mold_config, json.dumps({'buildVersion': build_version}).encode())
-                self.assertEqual(wall_update.check_target_release(manifest, None, self.root), release)
+                self.assertEqual(wall_update.check_target_release(manifest, None, self.root), (release, False))
         self.write('etc/os-release', b'PRETTY_NAME="ABLESTACK Diplo"\n')
         with self.assertRaisesRegex(ValueError, 'Mold buildVersion conflicts'):
             wall_update.check_target_release(manifest, None, self.root)

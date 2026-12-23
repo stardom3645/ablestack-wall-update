@@ -22,7 +22,9 @@
 ./update/update-wall.sh apply /path/to/wall-reconfigure-bundle
 ```
 
-대상 릴리즈는 `/usr/share/cloudstack-management/webapp/config.json`의 `buildVersion`에 있는 `Diplo` 또는 `Europa`를 사용한다. `V4.0-4.0.15`처럼 릴리즈명이 없는 구형 값은 `/etc/os-release`와 기존 Wall의 `properties/wall-release`에서 판별한다. 파일 간 릴리즈가 충돌하거나 대상 릴리즈를 특정할 수 없거나 번들이 대상 릴리즈를 지원하지 않으면 서비스 정지 전에 중단한다. 기존 자동화의 `--release diplo`와 `--release europa` 옵션도 사용할 수 있으며 공통 번들은 명시한 값과 감지 결과를 대조한다.
+대상 릴리즈는 `/usr/share/cloudstack-management/webapp/config.json`의 `buildVersion`에 있는 `Diplo` 또는 `Europa`를 사용한다. 해당 파일이 없거나 `V4.0-4.0.15`처럼 릴리즈명이 없는 구형 값은 `/etc/os-release`와 기존 Wall의 `properties/wall-release`에서 판별한다.
+
+감지할 수 있는 릴리즈가 없으면 적용을 중단하고 `--release diplo`와 `--release europa` 재실행 예시를 출력한다. 확인한 릴리즈를 지정해 공통 번들을 적용하면 이후 Cockpit 재구성에서도 같은 값을 읽을 수 있도록 `properties/wall-release`를 추가한다. 기존 값과 충돌하거나 대상 릴리즈를 번들이 지원하지 않으면 서비스 정지 전에 중단한다.
 
 템플릿 원본 `site_ports.py`를 포함한 공통 번들은 해당 스크립트도 같은 릴리즈를 판별하는지 확인한 뒤 적용한다. 스크립트가 대상에서 릴리즈를 판별하지 못하면 호환되는 템플릿 원본으로 번들을 다시 만들어야 한다.
 

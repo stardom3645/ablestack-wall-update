@@ -29,6 +29,7 @@ cd /usr/share/ablestack/ablestack-wall &&
 
 1. **템플릿에서** 완료 메시지의 `TARGET_CCVM`을 업데이트할 CCVM 주소로 바꿔 복사 명령을 실행하세요. 번들 폴더와 `packaging/`, `update/` 도구가 함께 복사됩니다.
 2. **대상 CCVM에서** root로 접속해 출력된 `apply` 명령을 실행하세요. 도구는 Mold `config.json`의 `buildVersion`으로 릴리즈를 확인하고, 기존 포트를 점검한 뒤 `/var/backups/ablestack-wall`에 백업하고 파일을 교체합니다.
+   버전 정보를 찾을 수 없다는 메시지가 나오면 대상 릴리즈를 확인하고, 출력된 `--release diplo` 또는 `--release europa` 예시로 다시 실행하세요.
 3. **Cube Cockpit에서** 적용 성공을 확인한 뒤 모니터링 센터 구성을 실행하세요. [적용 및 Cockpit 재구성 절차](docs/SITE-PORT-PREFLIGHT.md)
 
 ## 4. 번들 보관하기
