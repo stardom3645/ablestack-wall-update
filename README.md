@@ -1,61 +1,39 @@
 # ABLESTACK Wall Update
 
-ABLESTACK Wall packaging and update tools.
+Europa CCVM 템플릿에서 만든 공통 번들을 Diplo·Europa CCVM에 적용합니다.
 
-Wall 공통 번들은 Europa CCVM 템플릿의 실파일과 승인된 `org`·`gfs` 제품 DB 한 쌍으로 생성합니다. 대상 Diplo·Europa CCVM의 설정·포트·프로토콜·데이터 경로는 보존합니다.
+## 1. Europa 템플릿에서 도구 받기
 
-템플릿의 `python/config_wall.py`와 `python/site_ports.py`를 승인 계획에 포함하면 두 파일을 원본 그대로 패키징하고 설치합니다. 이전 번들은 기존 스테이징 패치와 호환됩니다.
-
-- [docs/](docs/)에는 [설계 문서](docs/DIPLO_WALL_UPDATE_DESIGN.md)와 문서가 참조하는 포트 조사 자료가 있습니다.
-- [packaging/](packaging/)에는 [패키징 도구](packaging/package-wall.sh)가 있습니다. [CCVM 패키징 안내](docs/PACKAGING.md)와 [제품 기본값·Grafana 기본 콘텐츠](docs/PRODUCT-DEFAULTS.md)를 참고합니다.
-- [update/](update/)의 `update-wall.sh apply`는 번들 검증, 사이트 포트 사전 점검, 백업, CCVM 제품 파일 교체를 수행합니다. `prepare`는 파일 교체 없이 포트 프로필만 저장합니다. [대상 CCVM 적용과 Cockpit 재구성](docs/SITE-PORT-PREFLIGHT.md)
-
-## Europa 템플릿에서 공통 번들 만들기
-
-Europa 템플릿에서 Wall 설치 디렉터리로 이동해 실행합니다. Python 3.9 이상, PyYAML, OpenSSL이 필요합니다.
+`refresh-and-build.sh`가 없는 경우에만 실행하세요. 템플릿에 Git을 설치할 필요는 없습니다.
 
 ```bash
-cd /usr/share/ablestack/ablestack-wall
-./tools/wall-package/packaging/build-common-wall.sh
-```
-
-도구 갱신과 패키징을 한 번에 하려면 Wall 설치 디렉터리에서 다음을 실행합니다.
-
-```bash
-./tools/wall-package/packaging/refresh-and-build.sh
-```
-
-실행할 때마다 다음 순서로 진행합니다.
-
-1. GitHub `main`의 최신 도구를 `wget`으로 내려받아 임시 폴더에 풉니다. 템플릿에 Git을 설치할 필요가 없습니다.
-2. `tools/wall-package/packaging/`과 `tools/wall-package/update/`에서 같은 경로의 도구 파일은 교체하고 새 파일은 추가합니다. 기존 승인 목록과 템플릿의 제품 DB·인증서를 그대로 사용합니다.
-3. 갱신한 도구로 사전 점검, 번들 생성, 체크섬 검증을 실행합니다. 성공하면 `/var/tmp/europa-wall-…/` 아래의 새 번들 경로와 테스트 CCVM에 복사하고 적용할 명령을 출력합니다.
-
-이 스크립트가 없는 템플릿이라면 처음에만 아래 명령을 실행해 내려받습니다.
-
-```bash
-wget -nv -O ./tools/wall-package/packaging/refresh-and-build.sh https://raw.githubusercontent.com/stardom3645/ablestack-wall-update/main/packaging/refresh-and-build.sh &&
+cd /usr/share/ablestack/ablestack-wall &&
+  mkdir -p ./tools/wall-package/packaging &&
+  wget -nv -O ./tools/wall-package/packaging/refresh-and-build.sh \
+    https://raw.githubusercontent.com/stardom3645/ablestack-wall-update/main/packaging/refresh-and-build.sh &&
   chmod 0755 ./tools/wall-package/packaging/refresh-and-build.sh
 ```
 
-스크립트는 `grafana/data/`에서 제품 DB를, `grafana/tls/`에서 인증서와 서버 키를 직접 읽습니다. `./tools/wall-package`에는 도구와 승인 목록만 둡니다. 검증한 번들은 `/var/tmp` 아래에 생성합니다. [템플릿 표준 경로](docs/PACKAGING.md#공통-번들-템플릿-표준-경로)
-
-### 테스트 CCVM에 적용
-
-1. 완료 메시지의 `TEST_CCVM`을 대상 주소로 바꿔 템플릿에서 복사 명령을 실행합니다. 번들 디렉터리와 적용에 필요한 `packaging/`, `update/` 도구를 함께 복사합니다.
-2. 대상 CCVM에 root로 접속해 출력된 `apply` 명령을 실행합니다. Europa는 `--release europa`, Diplo는 `--release diplo`를 지정합니다. 적용 과정에서 기존 사이트 포트를 확인하고 `/var/backups/ablestack-wall`에 백업한 뒤 파일을 교체합니다.
-3. 적용이 성공하면 Cube Cockpit에서 모니터링 센터를 구성합니다. [적용 및 Cockpit 재구성 안내](docs/SITE-PORT-PREFLIGHT.md)
-
-### 사내 저장소에 보관
-
-보관할 때는 출력된 번들 디렉터리 전체를 접근이 제한된 사내 저장소로 복사합니다. 아래 번들 경로와 저장소 주소는 실제 값으로 바꿉니다.
+## 2. 공통 번들 만들기
 
 ```bash
-scp -pr /var/tmp/europa-wall-YYYYMMDDTHHMMSSZ-ID release-user@artifacts.example.internal:/srv/releases/wall/
-ssh release-user@artifacts.example.internal 'cd /srv/releases/wall/europa-wall-YYYYMMDDTHHMMSSZ-ID && sha256sum -c SHA256SUMS'
+cd /usr/share/ablestack/ablestack-wall &&
+  ./tools/wall-package/packaging/refresh-and-build.sh
 ```
 
-사내 저장소에서 `sha256sum -c SHA256SUMS`가 모두 성공하면 Europa 템플릿의 `/var/tmp/europa-wall-…/` 결과 폴더만 삭제합니다. 다음 빌드에는 `tools/wall-package/`의 도구와 승인 목록을 그대로 사용합니다.
+이 명령은 GitHub에서 최신 도구를 받아 패키징과 검증까지 실행합니다. 기존 `grafana/data/` 제품 DB, `grafana/tls/` 인증서, `tools/wall-package/reconfigure-plan.json` 승인 목록을 사용합니다. [패키징 준비 사항](docs/PACKAGING.md#공통-번들-템플릿-표준-경로)
+
+완료하면 `/var/tmp/europa-wall-…/`의 결과 경로와 복사·적용 명령이 표시됩니다. 결과 폴더의 세 파일(`wall-payload.tar.gz`, `manifest.json`, `SHA256SUMS`)을 함께 옮기세요.
+
+## 3. 테스트 CCVM으로 옮기고 적용하기
+
+1. **템플릿에서** 완료 메시지의 `TEST_CCVM`을 대상 주소로 바꿔 복사 명령을 실행하세요. 번들 폴더와 `packaging/`, `update/` 도구가 함께 복사됩니다.
+2. **테스트 CCVM에서** root로 접속해 출력된 `apply` 명령을 실행하세요. Europa는 `--release europa`, Diplo는 `--release diplo`를 지정합니다. 기존 사이트 포트를 확인하고 `/var/backups/ablestack-wall`에 백업한 뒤 파일을 교체합니다.
+3. **Cube Cockpit에서** 적용 성공을 확인한 뒤 모니터링 센터 구성을 실행하세요. [적용 및 Cockpit 재구성 절차](docs/SITE-PORT-PREFLIGHT.md)
+
+## 4. 번들 보관하기
+
+번들을 보관하려면 결과 폴더 전체를 접근이 제한된 사내 저장소에 복사하세요. 복사한 폴더에서 `sha256sum -c SHA256SUMS`가 성공하면 템플릿의 결과 폴더를 삭제해도 됩니다.
 
 ## 기본 포트와 초기 로그인
 
