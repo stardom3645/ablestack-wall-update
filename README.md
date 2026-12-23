@@ -25,10 +25,10 @@ cd /usr/share/ablestack/ablestack-wall &&
 
 완료하면 `/var/tmp/europa-wall-…/`의 결과 경로와 복사·적용 명령이 표시됩니다. 결과 폴더의 세 파일(`wall-payload.tar.gz`, `manifest.json`, `SHA256SUMS`)을 함께 옮기세요.
 
-## 3. 테스트 CCVM으로 옮기고 적용하기
+## 3. 대상 CCVM에 옮기고 적용하기
 
-1. **템플릿에서** 완료 메시지의 `TEST_CCVM`을 대상 주소로 바꿔 복사 명령을 실행하세요. 번들 폴더와 `packaging/`, `update/` 도구가 함께 복사됩니다.
-2. **테스트 CCVM에서** root로 접속해 출력된 `apply` 명령을 실행하세요. Europa는 `--release europa`, Diplo는 `--release diplo`를 지정합니다. 기존 사이트 포트를 확인하고 `/var/backups/ablestack-wall`에 백업한 뒤 파일을 교체합니다.
+1. **템플릿에서** 완료 메시지의 `TARGET_CCVM`을 업데이트할 CCVM 주소로 바꿔 복사 명령을 실행하세요. 번들 폴더와 `packaging/`, `update/` 도구가 함께 복사됩니다.
+2. **대상 CCVM에서** root로 접속해 출력된 `apply` 명령을 실행하세요. Europa는 `--release europa`, Diplo는 `--release diplo`를 지정합니다. 기존 사이트 포트를 확인하고 `/var/backups/ablestack-wall`에 백업한 뒤 파일을 교체합니다.
 3. **Cube Cockpit에서** 적용 성공을 확인한 뒤 모니터링 센터 구성을 실행하세요. [적용 및 Cockpit 재구성 절차](docs/SITE-PORT-PREFLIGHT.md)
 
 ## 4. 번들 보관하기
