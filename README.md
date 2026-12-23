@@ -23,18 +23,18 @@ cd /usr/share/ablestack/ablestack-wall &&
 
 이 명령은 GitHub에서 최신 도구를 받아 패키징과 검증까지 실행합니다. 기존 `grafana/data/` 제품 DB, `grafana/tls/` 인증서, `tools/wall-package/reconfigure-plan.json` 승인 목록을 사용합니다. [패키징 준비 사항](docs/PACKAGING.md#공통-번들-템플릿-표준-경로)
 
-완료하면 결과 폴더와 복사·적용 명령이 표시됩니다. 새 결과 폴더에는 Wall 파일, 체크섬, 적용 도구가 함께 들어 있습니다.
+완료하면 `/var/tmp/europa-wall-….tar` 파일 하나와 복사·적용 명령이 표시됩니다. 파일에는 Wall 파일, 체크섬, 적용 도구가 함께 들어 있습니다.
 
 ## 3. 대상 CCVM에 옮기고 적용하기
 
-1. **템플릿에서** 출력된 `scp` 명령의 `TARGET_CCVM`을 업데이트할 CCVM 주소로 바꿔 결과 폴더 하나를 복사하세요.
-2. **대상 CCVM에서** root로 접속해 복사한 폴더로 이동하고 `./update/update-wall.sh apply .`를 실행하세요. 도구는 Mold `config.json`의 `buildVersion`으로 릴리즈를 확인하고, 기존 포트를 점검한 뒤 `/var/backups/ablestack-wall`에 백업하고 파일을 교체합니다.
+1. **템플릿에서** 출력된 `scp` 명령의 `TARGET_CCVM`을 업데이트할 CCVM 주소로 바꿔 `.tar` 파일을 복사하세요.
+2. **대상 CCVM에서** root로 접속해 출력된 명령으로 파일을 풀고 `./update/update-wall.sh apply .`를 실행하세요. 폴더는 파일을 풀 때 생성됩니다. 적용 도구는 릴리즈와 기존 포트를 확인하고 `/var/backups/ablestack-wall`에 백업한 뒤 파일을 교체합니다.
    버전 정보를 찾을 수 없다는 메시지가 나오면 대상 릴리즈를 확인하고, 출력된 `--release diplo` 또는 `--release europa` 예시로 다시 실행하세요.
 3. **브라우저에서** 적용 성공 후 Cube Cockpit을 열고 모니터링 센터 구성을 실행하세요. [적용 및 Cockpit 재구성 절차](docs/SITE-PORT-PREFLIGHT.md)
 
 ## 4. 번들 보관하기
 
-번들을 보관하려면 결과 폴더 전체를 접근이 제한된 사내 저장소에 복사하세요. 복사한 폴더에서 `sha256sum -c SHA256SUMS`가 성공하면 템플릿의 결과 폴더를 삭제해도 됩니다.
+번들을 보관하려면 `.tar` 파일을 접근이 제한된 사내 저장소에 복사하세요. 양쪽 파일의 `sha256sum` 값이 일치하면 템플릿의 전송 파일을 삭제해도 됩니다.
 
 ## 기본 포트와 초기 로그인
 

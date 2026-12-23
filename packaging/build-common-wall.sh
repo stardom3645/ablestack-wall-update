@@ -16,11 +16,12 @@ if [[ ! -d "$input_dir" ]]; then
 fi
 input_dir=$(cd -- "$input_dir" && pwd -P)
 output_dir=$(cd -- "${2:-/var/tmp}" && pwd -P)
-inventory=$(mktemp)
+work=$(mktemp -d -- "$output_dir/.wall-package-delivery.XXXXXXXX")
+inventory="$work/inventory.json"
 step='사전 점검'
 finish() {
     local result=$?
-    rm -f -- "$inventory"
+    rm -rf -- "$work"
     if (( result != 0 )); then
         printf '\n%s 단계에서 중단됐습니다. 위 오류 내용을 확인하세요.\n' "$step" >&2
     fi
@@ -38,7 +39,7 @@ printf '[1/3] Europa 템플릿과 승인 목록을 확인합니다.\n' >&2
 "$package_dir/package-wall.sh" preflight "${args[@]}" > "$inventory"
 step='번들 생성'
 printf '[2/3] Wall 번들을 생성합니다. 저장 위치: %s\n' "$output_dir" >&2
-bundle=$("$package_dir/package-wall.sh" build "${args[@]}" --inventory "$inventory" --output-dir "$output_dir")
+bundle=$("$package_dir/package-wall.sh" build "${args[@]}" --inventory "$inventory" --output-dir "$work")
 step='번들 검증'
 printf '[3/3] 생성된 번들의 파일과 체크섬을 검증합니다.\n' >&2
 "$package_dir/package-wall.sh" verify "$bundle" >&2
@@ -51,16 +52,22 @@ cp -- "$package_dir"/lib/{policy,product_defaults,product_seed,seed_content,sour
 cp -- "$update_dir"/{update-wall.sh,wall_update.py,site_ports.py,config_wall-site-ports.patch} "$bundle/update/"
 "$bundle/update/update-wall.sh" apply --help >/dev/null
 
-printf '\n패키징과 검증을 완료했습니다.\n결과 폴더:\n' >&2
-printf '%s\n' "$bundle"
+step='전송 파일 생성'
+bundle_name=${bundle##*/}
+archive_name="$bundle_name.tar"
+archive="$output_dir/$archive_name"
+tar -cf "$work/$archive_name" -C "$work" -- "$bundle_name"
+python3 -B -c 'import os, sys; os.link(sys.argv[1], sys.argv[2])' "$work/$archive_name" "$archive"
+
+printf '\n패키징과 검증을 완료했습니다.\n전송 파일:\n' >&2
+printf '%s\n' "$archive"
 printf '구성: wall-payload.tar.gz, manifest.json, SHA256SUMS, 적용 도구\n' >&2
 
-bundle_name=${bundle##*/}
-
 {
-    printf '\n1. 템플릿에서 번들 폴더 복사 (TARGET_CCVM을 대상 주소로 변경)\n\n'
-    printf '   scp -pr %q root@TARGET_CCVM:/var/tmp/\n' "$bundle"
-    printf '\n2. 대상 CCVM의 root 터미널에서 적용\n\n'
+    printf '\n1. 템플릿에서 파일 복사 (TARGET_CCVM을 대상 주소로 변경)\n\n'
+    printf '   scp -p %q root@TARGET_CCVM:/var/tmp/\n' "$archive"
+    printf '\n2. 대상 CCVM의 root 터미널에서 풀고 적용\n\n'
+    printf '   tar --keep-old-files -xf %q -C /var/tmp &&\n' "/var/tmp/$archive_name"
     printf '   cd %q &&\n' "/var/tmp/$bundle_name"
     printf '   ./update/update-wall.sh apply .\n'
     printf '\n3. 적용 성공 후 브라우저에서 Cube Cockpit을 열고 모니터링 센터 구성을 실행하세요.\n'
