@@ -29,7 +29,7 @@ cd /usr/share/ablestack/ablestack-wall
 
 1. GitHub `main`의 최신 도구를 `wget`으로 내려받아 임시 폴더에 풉니다. 템플릿에 Git을 설치할 필요가 없습니다.
 2. `tools/wall-package/packaging/`과 `tools/wall-package/update/`에서 같은 경로의 도구 파일은 교체하고 새 파일은 추가합니다. 기존 승인 목록과 템플릿의 제품 DB·인증서를 그대로 사용합니다.
-3. 갱신한 도구로 사전 점검, 번들 생성, 체크섬 검증을 실행합니다. 성공하면 `/var/tmp/europa-wall-…/` 아래의 새 번들 경로를 출력합니다. 사이트 적용은 아래의 별도 절차를 따릅니다.
+3. 갱신한 도구로 사전 점검, 번들 생성, 체크섬 검증을 실행합니다. 성공하면 `/var/tmp/europa-wall-…/` 아래의 새 번들 경로와 테스트 CCVM에 복사하고 적용할 명령을 출력합니다.
 
 이 스크립트가 없는 템플릿이라면 처음에만 아래 명령을 실행해 내려받습니다.
 
@@ -40,7 +40,15 @@ wget -nv -O ./tools/wall-package/packaging/refresh-and-build.sh https://raw.gith
 
 스크립트는 `grafana/data/`에서 제품 DB를, `grafana/tls/`에서 인증서와 서버 키를 직접 읽습니다. `./tools/wall-package`에는 도구와 승인 목록만 둡니다. 검증한 번들은 `/var/tmp` 아래에 생성합니다. [템플릿 표준 경로](docs/PACKAGING.md#공통-번들-템플릿-표준-경로)
 
-출력된 번들 디렉터리 전체를 접근이 제한된 사내 저장소로 복사합니다. 아래 번들 경로와 저장소 주소는 실제 값으로 바꿉니다.
+### 테스트 CCVM에 적용
+
+1. 완료 메시지의 `TEST_CCVM`을 대상 주소로 바꿔 템플릿에서 복사 명령을 실행합니다. 번들 디렉터리와 적용에 필요한 `packaging/`, `update/` 도구를 함께 복사합니다.
+2. 대상 CCVM에 root로 접속해 출력된 `apply` 명령을 실행합니다. Europa는 `--release europa`, Diplo는 `--release diplo`를 지정합니다. 적용 과정에서 기존 사이트 포트를 확인하고 `/var/backups/ablestack-wall`에 백업한 뒤 파일을 교체합니다.
+3. 적용이 성공하면 Cube Cockpit에서 모니터링 센터를 구성합니다. [적용 및 Cockpit 재구성 안내](docs/SITE-PORT-PREFLIGHT.md)
+
+### 사내 저장소에 보관
+
+보관할 때는 출력된 번들 디렉터리 전체를 접근이 제한된 사내 저장소로 복사합니다. 아래 번들 경로와 저장소 주소는 실제 값으로 바꿉니다.
 
 ```bash
 scp -pr /var/tmp/europa-wall-YYYYMMDDTHHMMSSZ-ID release-user@artifacts.example.internal:/srv/releases/wall/
@@ -48,8 +56,6 @@ ssh release-user@artifacts.example.internal 'cd /srv/releases/wall/europa-wall-Y
 ```
 
 사내 저장소에서 `sha256sum -c SHA256SUMS`가 모두 성공하면 Europa 템플릿의 `/var/tmp/europa-wall-…/` 결과 폴더만 삭제합니다. 다음 빌드에는 `tools/wall-package/`의 도구와 승인 목록을 그대로 사용합니다.
-
-사이트에 적용할 때는 [적용 및 Cockpit 재구성 안내](docs/SITE-PORT-PREFLIGHT.md)를 따릅니다.
 
 ## 기본 포트와 초기 로그인
 
