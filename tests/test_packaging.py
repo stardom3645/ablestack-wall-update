@@ -18,6 +18,7 @@ from unittest.mock import patch
 TOOL = Path(__file__).resolve().parents[1] / "packaging" / "package-wall.sh"
 sys.path.insert(0, str(TOOL.parent / "lib"))
 import wall_bundle
+from product_defaults import use_site_mold_db_port
 from product_seed import LEGACY_VM_QUERIES, SYSTEM_VM_DASHBOARDS, SYSTEM_VM_QUERIES
 
 WALL = "usr/share/ablestack/ablestack-wall"
@@ -27,6 +28,18 @@ ELF_HEADER = b"\x7fELF\x02\x01" + bytes(12) + (62).to_bytes(2, "little")
 
 
 class PackagingTest(unittest.TestCase):
+    def test_mold_dashboard_port_uses_site_profile(self):
+        for connection in (
+            "pymysql.connect(host='localhost', port=13306, db='cloud')",
+            "pymysql.connect(host='localhost', port=3306, db='cloud')",
+            "pymysql.connect(host='localhost', db='cloud')",
+        ):
+            source = "def configMoldUserDashboard():\n    db = " + connection + "\n"
+            result = use_site_mold_db_port(source)
+            self.assertIn("port=int(mold_db_port.lstrip(':'))", result)
+            self.assertEqual(use_site_mold_db_port(result), result)
+            compile(result, 'config_wall.py', 'exec')
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)

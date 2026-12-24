@@ -96,6 +96,42 @@ def verify_wall_tls(paths, *, require_ccvm=False):
         openssl('verify', *hostname, '-purpose', 'sslserver', '-CAfile', ca, '-untrusted', cert, cert)
 
 
+def use_site_mold_db_port(text):
+    """Bind the Mold dashboard connection to the site port loaded by config_wall."""
+    tree = ast.parse(text)
+    function = next((n for n in tree.body if isinstance(n, ast.FunctionDef)
+                     and n.name == 'configMoldUserDashboard'), None)
+    if function is None:
+        return text
+    calls = [n for n in ast.walk(function) if isinstance(n, ast.Call)
+             and isinstance(n.func, ast.Attribute) and n.func.attr == 'connect'
+             and isinstance(n.func.value, ast.Name) and n.func.value.id == 'pymysql']
+    if len(calls) != 1:
+        fail('Unsupported Mold dashboard connection in config_wall.py')
+    call = calls[0]
+    port = next((k.value for k in call.keywords if k.arg == 'port'), None)
+    expression = "int(mold_db_port.lstrip(':'))"
+    lines = text.encode('utf-8').splitlines(keepends=True)
+    if port is not None:
+        if ast.dump(port) == ast.dump(ast.parse(expression, mode='eval').body):
+            return text
+        if not isinstance(port, ast.Constant) or port.value not in (3306, 13306):
+            fail('Unsupported Mold dashboard port in config_wall.py')
+        if port.lineno != port.end_lineno:
+            fail('Unsupported multiline Mold dashboard port')
+        line = lines[port.lineno - 1]
+        lines[port.lineno - 1] = line[:port.col_offset] + expression.encode() + line[port.end_col_offset:]
+    else:
+        end = call.func.end_col_offset
+        line = lines[call.func.end_lineno - 1]
+        if line[end:end + 1] != b'(':
+            fail('Unsupported Mold dashboard connection layout')
+        lines[call.func.end_lineno - 1] = line[:end + 1] + ('port=' + expression + ', ').encode() + line[end + 1:]
+    result = b''.join(lines).decode('utf-8')
+    compile(result, 'config_wall.py', 'exec')
+    return result
+
+
 def use_site_mold_db_password(text):
     """Replace the legacy literal inside the product Mold dashboard connection."""
     model = ast.parse(text)
@@ -544,6 +580,11 @@ def collect_defaults(root, plan, *, reconfigure=False, serving_dir=None, require
                 attributes["transformation"] = "reference-site-mold-db-password-file"
         elif reconfigure and path.startswith(WALL + "/python/"):
             check_monitoring_data_removal(text)
+        if reconfigure and path == WALL_CONFIG:
+            updated = use_site_mold_db_port(text)
+            if updated != text:
+                text = updated
+                attributes["transformation"] = "site-mold-db-port"
         if path == PROMETHEUS_CONFIG and not reconfigure:
             data = clean_prometheus(config, jobs, path).encode("utf-8")
             attributes["transformation"] = "approved-jobs-without-site-targets"
