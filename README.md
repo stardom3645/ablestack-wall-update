@@ -66,15 +66,39 @@ cd /usr/share/ablestack/ablestack-wall &&
 
 ## 부록 · 업데이트가 변경하는 파일
 
-아래 상대 경로는 `/usr/share/ablestack/ablestack-wall/` 기준입니다. 번들에 승인된 파일만 적용하며, 사이트별 적용 대상 경로는 백업 폴더의 `files.json`에서 `install` 항목으로 확인할 수 있습니다.
+### 1. 제품 파일
 
-| 적용 방식 | 대상 |
-| --- | --- |
-| 교체·추가 | `grafana/bin/`, `grafana/public/`, 제품 플러그인, `grafana/data/grafana_org.db`·`grafana_gfs.db`, `python/config_wall.py`·`python/site_ports.py` 등 승인된 Python 스크립트 |
-| 교체·추가 | `prometheus/prometheus`, `prometheus/promtool`, `loki/loki`, `promtail/promtail`, Node·Process·Blackbox Exporter 실행 파일, `/usr/share/ablestack/ablestack-netdive/ablestack-netdive` |
-| 누락 시 추가 | 승인된 Prometheus 규칙, Promtail 역할별 설정, `grafana/tls/`의 인증 파일 |
-| 사이트별 갱신 | `properties/pending.site-ports.json`. 버전 정보가 없어 `--release`로 지정한 경우 `properties/wall-release`도 추가 |
+상대 경로는 `/usr/share/ablestack/ablestack-wall/` 기준입니다. 번들에 승인된 파일만 적용합니다. 사이트별 적용 대상은 백업 폴더의 `files.json`에서 `install` 항목으로 확인할 수 있습니다.
 
-`apply` 단계에서는 기존 서비스 설정, 인증서, 운영 `grafana.db`, Prometheus·Loki 수집 데이터를 보존합니다. 이후 **Cockpit 재구성**은 제품 DB로 운영 `grafana.db`를 초기화하고, 저장한 사이트 포트·프로토콜을 Prometheus 수집 설정과 Grafana 쿼리·데이터소스·링크에 반영합니다. 운영 DB에만 있던 사용자 대시보드와 경보는 새 DB로 이관되지 않습니다. [상세 적용·재구성 절차](docs/SITE-PORT-PREFLIGHT.md)
+| 구성 요소 | 파일·경로 | 적용 동작 |
+| --- | --- | --- |
+| Grafana · 실행 파일과 화면 | `grafana/bin/`, `grafana/public/` | 교체·추가 |
+| Grafana · 제품 플러그인 | `grafana/data/plugins/` | 교체·추가 |
+| Grafana · 제품 DB | `grafana/data/grafana_org.db`, `grafana/data/grafana_gfs.db` | 교체·추가 |
+| Grafana · 인증 파일 | `grafana/tls/` | 누락 시 추가 |
+| Prometheus · 실행 파일 | `prometheus/prometheus`, `prometheus/promtool` | 교체·추가 |
+| Prometheus · 규칙 | `prometheus/`의 승인된 규칙 YAML | 누락 시 추가 |
+| Loki | `loki/loki` | 교체·추가 |
+| Promtail · 실행 파일 | `promtail/promtail` | 교체·추가 |
+| Promtail · 역할별 설정 | `promtail/promtail-*-config.yaml` | 누락 시 추가 |
+| Node Exporter | `node-exporter/node_exporter` | 교체·추가 |
+| Process Exporter | `process-exporter/process-exporter` | 교체·추가 |
+| Blackbox Exporter | `blackbox-exporter/blackbox_exporter` | 교체·추가 |
+| Netdive Analyzer | `/usr/share/ablestack/ablestack-netdive/ablestack-netdive` | 교체·추가 |
+| Wall 구성 스크립트 | `python/config_wall.py`, `python/site_ports.py` 등 | 교체·추가 |
 
-**Diplo·Europa 차이**는 재구성 시 적용하는 초기 관리자 ID입니다. Diplo는 `admin`, Europa는 `ablestack`을 사용합니다. 두 릴리즈 모두 같은 패키지를 사용하고 각 사이트의 기존 포트와 프로토콜을 유지합니다.
+### 2. 사이트 설정과 재구성
+
+| 단계 | 파일·항목 | 처리 방식 |
+| --- | --- | --- |
+| 패키지 적용 | `properties/pending.site-ports.json` | 사전 점검에서 읽은 사이트 포트와 프로토콜을 기록 |
+| 패키지 적용 | `properties/wall-release` | 릴리즈 자동 감지가 안 돼 `--release`로 지정한 경우 추가 |
+| 패키지 적용 | 기존 서비스 설정·인증서, 운영 `grafana.db`, Prometheus·Loki 수집 데이터 | 보존 |
+| Cockpit 재구성 | Prometheus 수집 설정 | 기존 사이트 포트·프로토콜 반영 |
+| Cockpit 재구성 | 운영 `grafana/data/grafana.db` | 제품 DB로 초기화한 뒤 쿼리·데이터소스·링크에 사이트 설정 반영 |
+
+운영 DB에만 있던 사용자 대시보드와 경보는 재구성 시 새 DB로 이관되지 않습니다. [상세 적용·재구성 절차](docs/SITE-PORT-PREFLIGHT.md)
+
+### 3. Diplo와 Europa 차이
+
+두 릴리즈는 같은 패키지를 사용합니다. Cockpit 재구성 시 초기 관리자 ID는 Diplo가 `admin`, Europa가 `ablestack`입니다.
