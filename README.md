@@ -42,7 +42,7 @@ cd /usr/share/ablestack/ablestack-wall &&
 
 | 서비스 | Diplo | Europa |
 | --- | ---: | ---: |
-| Wall Grafana HTTPS | 8081 | 18081 |
+| Wall HTTPS | 8081 | 18081 |
 | Prometheus | 3001 | 13001 |
 | Libvirt Exporter | 3002 | 13002 |
 | Node Exporter | 3003 | 13003 |
@@ -72,10 +72,10 @@ cd /usr/share/ablestack/ablestack-wall &&
 
 | 구성 요소 | 파일·경로 | 적용 동작 |
 | --- | --- | --- |
-| Grafana · 실행 파일과 화면 | `grafana/bin/`, `grafana/public/` | 교체·추가 |
-| Grafana · 제품 플러그인 | `grafana/data/plugins/` | 교체·추가 |
-| Grafana · 제품 DB | `grafana/data/grafana_org.db`, `grafana/data/grafana_gfs.db` | 교체·추가 |
-| Grafana · 인증 파일 | `grafana/tls/` | 누락 시 추가 |
+| Wall · 실행 파일과 화면 | `grafana/bin/`, `grafana/public/` | 교체·추가 |
+| Wall · 제품 플러그인 | `grafana/data/plugins/` | 교체·추가 |
+| Wall · 제품 DB | `grafana/data/grafana_org.db`, `grafana/data/grafana_gfs.db` | 교체·추가 |
+| Wall · 인증 파일 | `grafana/tls/` | 누락 시 추가 |
 | Prometheus · 실행 파일 | `prometheus/prometheus`, `prometheus/promtool` | 교체·추가 |
 | Prometheus · 규칙 | `prometheus/`의 승인된 규칙 YAML | 누락 시 추가 |
 | Loki | `loki/loki` | 교체·추가 |
