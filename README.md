@@ -63,3 +63,18 @@ cd /usr/share/ablestack/ablestack-wall &&
 | 공용 제품 DB 초기 비밀번호 | `password` | `password` |
 
 위 비밀번호는 공용 제품 DB를 처음 구성할 때 사용하는 초기값입니다. 최초 로그인 후 변경합니다. 이미 비밀번호를 변경한 사이트에서 API 키를 새로 발급할 때는 해당 실행 환경의 `WALL_GRAFANA_ADMIN_PASSWORD`로 현재 비밀번호를 전달합니다. 운영 비밀번호, 발급 토큰과 완성 번들은 사내에서 관리합니다.
+
+## 부록 · 업데이트가 변경하는 파일
+
+아래 상대 경로는 `/usr/share/ablestack/ablestack-wall/` 기준입니다. 번들에 승인된 파일만 적용하며, 사이트별 적용 대상 경로는 백업 폴더의 `files.json`에서 `install` 항목으로 확인할 수 있습니다.
+
+| 적용 방식 | 대상 |
+| --- | --- |
+| 교체·추가 | `grafana/bin/`, `grafana/public/`, 제품 플러그인, `grafana/data/grafana_org.db`·`grafana_gfs.db`, `python/config_wall.py`·`python/site_ports.py` 등 승인된 Python 스크립트 |
+| 교체·추가 | `prometheus/prometheus`, `prometheus/promtool`, `loki/loki`, `promtail/promtail`, Node·Process·Blackbox Exporter 실행 파일, `/usr/share/ablestack/ablestack-netdive/ablestack-netdive` |
+| 누락 시 추가 | 승인된 Prometheus 규칙, Promtail 역할별 설정, `grafana/tls/`의 인증 파일 |
+| 사이트별 갱신 | `properties/pending.site-ports.json`. 버전 정보가 없어 `--release`로 지정한 경우 `properties/wall-release`도 추가 |
+
+`apply` 단계에서는 기존 서비스 설정, 인증서, 운영 `grafana.db`, Prometheus·Loki 수집 데이터를 보존합니다. 이후 **Cockpit 재구성**은 제품 DB로 운영 `grafana.db`를 초기화하고, 저장한 사이트 포트·프로토콜을 Prometheus 수집 설정과 Grafana 쿼리·데이터소스·링크에 반영합니다. 운영 DB에만 있던 사용자 대시보드와 경보는 새 DB로 이관되지 않습니다. [상세 적용·재구성 절차](docs/SITE-PORT-PREFLIGHT.md)
+
+**Diplo·Europa 차이**는 재구성 시 적용하는 초기 관리자 ID입니다. Diplo는 `admin`, Europa는 `ablestack`을 사용합니다. 두 릴리즈 모두 같은 패키지를 사용하고 각 사이트의 기존 포트와 프로토콜을 유지합니다.
