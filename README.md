@@ -95,6 +95,7 @@ cd /usr/share/ablestack/ablestack-wall &&
 | 패키지 적용 | `properties/pending.site-ports.json` | 사전 점검에서 읽은 사이트 포트와 프로토콜을 기록 |
 | 패키지 적용 | `properties/wall-release` | 릴리즈 자동 감지가 안 돼 `--release`로 지정한 경우 추가 |
 | 패키지 적용 | `/etc/systemd/system/netdive-analyzer.service`, `/usr/share/ablestack/ablestack-netdive/netdive.yml` | 번들에 수록하며 사이트의 기존 파일 보존 |
+| 구형 Diplo 호환 | `netdive.yml`의 `mold.db.passwordFile` | 기존 인증 정보를 재사용할 수 있을 때만 파일 참조 추가 |
 | 패키지 적용 | 기존 서비스 설정·인증서, 운영 `grafana.db`, Prometheus·Loki 수집 데이터 | 보존 |
 | Cockpit 재구성 | Prometheus 수집 설정 | 기존 사이트 포트·프로토콜 반영 |
 | Cockpit 재구성 | 운영 `grafana/data/grafana.db` | 제품 DB로 초기화한 뒤 쿼리·데이터소스·링크에 사이트 설정 반영 |

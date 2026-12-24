@@ -233,7 +233,7 @@ class ApplyTest(unittest.TestCase):
         with patch.object(wall_update, 'check_seeds'), patch.object(wall_update, 'stage_ccvm_config') as patch_config, \
                 patch.object(wall_update, 'keep_legacy_mold_access') as rewrite:
             with self.assertRaisesRegex(ValueError, 'absolute Mold DB passwordFile'):
-                wall_update.deployment_plan(self.root, stage, manifest, 'diplo')
+                wall_update.deployment_plan(self.root, stage, manifest, 'europa')
             self.write(netdive, b'mold:\n  db:\n    passwordFile: /fixture-secret\n')
             self.write('fixture-secret', b'fixture-value')
             plan, kept = wall_update.deployment_plan(self.root, stage, manifest, 'diplo')
@@ -245,6 +245,62 @@ class ApplyTest(unittest.TestCase):
         for relative, content in scripts.items():
             self.assertEqual(plan[relative][0], stage / 'reconfigure' / relative)
             self.assertEqual((self.root / relative).read_bytes(), content)
+
+    def test_diplo_stages_mold_password_file_and_preserves_the_native_script(self):
+        original = b'mold:\n  db:\n    host: localhost\n    port: 3306\n    user: cloud\nanalyzer:\n  listen: 0.0.0.0:8082\n'
+        self.write(wall_update.NETDIVE_CONFIG, original)
+        self.write(self.config, b'def configMoldUserDashboard():\n    pymysql.connect(password="legacy-fixture")\n')
+        stage = self.work / 'stage'
+        stage.mkdir()
+        staged = stage / 'config_wall.py'
+        staged.write_text('mold_db_config["passwordFile"]\n')
+
+        plan = wall_update.check_mold_access(self.root, staged, True, stage, 'diplo')
+        credential = plan[wall_update.MOLD_DB_SECRET][0]
+        self.assertEqual(credential.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(credential.read_text(), 'legacy-fixture\n')
+        self.assertEqual(staged.read_text(), 'mold_db_config["passwordFile"]\n')
+        model = wall_update.read_yaml(plan[wall_update.NETDIVE_CONFIG][0].read_text(), 'netdive fixture')
+        self.assertEqual(model['analyzer']['listen'], '0.0.0.0:8082')
+        self.assertEqual(model['mold']['db'], {
+            'host': 'localhost', 'port': 3306, 'user': 'cloud', 'passwordFile': '/' + wall_update.MOLD_DB_SECRET,
+        })
+        self.assertEqual((self.root / wall_update.NETDIVE_CONFIG).read_bytes(), original)
+        plan[wall_update.MOLD_DB_SECRET] = (credential, 0o600, os.getuid(), os.getgid())
+
+        with patch.object(wall_update, 'active_units', side_effect=[self.active, []]), patch.object(
+            wall_update, 'systemctl',
+        ), patch.object(wall_update.subprocess, 'check_output', return_value='invalid\n'):
+            with self.assertRaisesRegex(ValueError, 'did not validate'):
+                wall_update.run_apply(self.root, self.backup, plan, self.profile, [])
+        self.assertEqual((self.root / wall_update.NETDIVE_CONFIG).read_bytes(), original)
+        self.assertFalse((self.root / wall_update.MOLD_DB_SECRET).exists())
+
+        retry_backup = self.work / 'retry-backup'
+        retry_backup.mkdir(mode=0o700)
+        with patch.object(wall_update, 'active_units', return_value=[]), patch.object(
+            wall_update.subprocess, 'check_output', return_value='ready\n',
+        ):
+            wall_update.run_apply(self.root, retry_backup, plan, self.profile, [])
+        installed = self.root / wall_update.MOLD_DB_SECRET
+        self.assertEqual(installed.read_text(), 'legacy-fixture\n')
+        self.assertEqual(installed.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(wall_update.check_mold_access(self.root, staged, True, stage, 'diplo'), {})
+
+    def test_diplo_migration_reuses_inline_password_and_rejects_conflicting_file(self):
+        self.write(wall_update.NETDIVE_CONFIG, b'mold:\n  db:\n    password: inline-fixture\n')
+        stage = self.work / 'stage'
+        stage.mkdir()
+        staged = stage / 'config_wall.py'
+        plan = wall_update.check_mold_access(self.root, staged, True, stage, 'diplo')
+        self.assertEqual(plan[wall_update.MOLD_DB_SECRET][0].read_text(), 'inline-fixture\n')
+        self.assertNotIn('inline-fixture', plan[wall_update.NETDIVE_CONFIG][0].read_text())
+
+        self.write(wall_update.MOLD_DB_SECRET, b'different-fixture\n')
+        next_stage = self.work / 'next-stage'
+        next_stage.mkdir()
+        with self.assertRaisesRegex(ValueError, 'credential file differ'):
+            wall_update.check_mold_access(self.root, staged, True, next_stage, 'diplo')
 
     def test_product_path_through_a_symlink_is_rejected(self):
         external = self.work / 'elsewhere'

@@ -2,6 +2,7 @@
 
 import argparse
 import ast
+import hashlib
 import json
 import os
 import platform
@@ -23,7 +24,7 @@ import site_ports
 TOOL = Path(__file__).resolve().parent
 sys.path.insert(0, str(TOOL.parent / 'packaging/lib'))
 from policy import GRAFANA, NETDIVE, PLUGIN_DIR, PROMTAIL, RELEASES, SEED_FILES, SITE_PORTS_HELPER, UNITS, WALL, WALL_CONFIG, WALL_TLS
-from product_defaults import plugin_metadata, read_yaml, verify_plugin_versions, verify_wall_tls
+from product_defaults import plugin_metadata, read_yaml, verify_plugin_versions, verify_wall_tls, yaml_backend
 from product_seed import check_database
 from source_io import BundleError, fail, file_digest, safe_relative, source_at
 from source_safety import check_monitoring_data_removal, remove_reviewed_monitoring_cleanup
@@ -35,6 +36,8 @@ PORT_HELPER = SITE_PORTS_HELPER
 PROFILE = site_ports.PENDING_PROFILE.relative_to('/').as_posix()
 RELEASE_MARKER = site_ports.RELEASE_MARKER.relative_to('/').as_posix()
 LIVE_DB = GRAFANA + '/data/grafana.db'
+NETDIVE_CONFIG = NETDIVE + '/netdive.yml'
+MOLD_DB_SECRET = NETDIVE + '/secrets/mold-db-password'
 DEFAULT_BACKUP_DIR = Path('/var/backups/ablestack-wall')
 CCVM_WALL_UNITS = tuple(UNITS.values())
 SEED_COLUMNS = {
@@ -216,7 +219,7 @@ def deployment_plan(root, stage, manifest, target_release=None):
             or (native_config and re.search(r'''\bmold_db_config\[\s*["']passwordFile["']\s*\]''',
                                             (stage / payload).read_text()))
         ):
-            check_mold_access(root, stage / payload, native_config)
+            plan.update(check_mold_access(root, stage / payload, native_config, stage, target_release))
         if policy in {'reference-scvm-only', 'stage-python-wheel', 'review-provisioning-resources'}:
             kept.append(payload)
             continue
@@ -255,16 +258,68 @@ def deployment_plan(root, stage, manifest, target_release=None):
     return plan, sorted(kept)
 
 
-def check_mold_access(root, staged, native_config):
-    yaml_path = NETDIVE + '/netdive.yml'
-    model = read_yaml(source_at(root, yaml_path).read_text(), yaml_path)
-    password_file = model.get('mold', {}).get('db', {}).get('passwordFile')
-    if password_file is None and not native_config:
+def check_mold_access(root, staged, native_config, stage, target_release):
+    installed_yaml = source_at(root, NETDIVE_CONFIG)
+    original = installed_yaml.read_bytes()
+    model = read_yaml(original.decode('utf-8'), NETDIVE_CONFIG)
+    if not isinstance(model, dict) or not isinstance(model.get('mold', {}), dict):
+        fail('Invalid deployed Netdive Mold configuration')
+    db = model.setdefault('mold', {}).setdefault('db', {})
+    if not isinstance(db, dict):
+        fail('Invalid deployed Netdive Mold DB configuration')
+    password_file = db.get('passwordFile')
+    if password_file not in (None, ''):
+        check_mold_password_file(root, password_file)
+        return {}
+    if not native_config:
         keep_legacy_mold_access(source_at(root, CONFIG), staged)
-    elif not isinstance(password_file, str) or not password_file.startswith('/'):
+        return {}
+    if target_release != 'diplo':
         fail('The deployed Netdive configuration needs an absolute Mold DB passwordFile')
-    elif not source_at(root, password_file[1:]).read_text().strip():
+
+    if db.get('user', 'cloud') != 'cloud':
+        fail('Configure an absolute Mold DB passwordFile for the deployed non-default Netdive DB user')
+    migration = stage / 'site-mold-db'
+    migration.mkdir(mode=0o700)
+    plan = {}
+    password_file = '/' + MOLD_DB_SECRET
+    if target_at(root, MOLD_DB_SECRET).exists():
+        current = check_mold_password_file(root, password_file)
+        if db.get('password') not in (None, '', current):
+            fail('The deployed Netdive DB password and the existing credential file differ')
+    else:
+        password = db.get('password')
+        if password in (None, ''):
+            password = legacy_mold_password(source_at(root, CONFIG))
+        if not isinstance(password, str) or not password.strip() or password.strip() != password:
+            fail('Cannot safely reuse the deployed Mold DB password. Configure an absolute passwordFile.')
+        credential = migration / 'mold-db-password'
+        with open(credential, 'x', encoding='utf-8', opener=private_file) as output:
+            output.write(password + '\n')
+        plan[MOLD_DB_SECRET] = (credential, 0o600, 0, 0)
+
+    db['passwordFile'] = password_file
+    db.pop('password', None)
+    config = migration / 'netdive.yml'
+    with open(config, 'x', encoding='utf-8', opener=private_file) as output:
+        yaml_backend().safe_dump(model, output, sort_keys=False, allow_unicode=True)
+    config.with_suffix('.sha256').write_text(hashlib.sha256(original).hexdigest(), encoding='ascii')
+    owner = installed_yaml.stat()
+    plan[NETDIVE_CONFIG] = (config, stat.S_IMODE(owner.st_mode), owner.st_uid, owner.st_gid)
+    return plan
+
+
+def private_file(path, flags):
+    return os.open(path, flags, 0o600)
+
+
+def check_mold_password_file(root, password_file):
+    if not isinstance(password_file, str) or not password_file.startswith('/'):
+        fail('The deployed Netdive configuration needs an absolute Mold DB passwordFile')
+    password = source_at(root, password_file[1:]).read_text().strip()
+    if not password:
         fail('The deployed Netdive Mold DB password file is empty')
+    return password
 
 
 def check_target_release(manifest, release, root):
@@ -298,7 +353,7 @@ def check_common_loki(stage):
         fail('The common Loki executable rejected the deployed site configuration')
 
 
-def keep_legacy_mold_access(installed, staged):
+def legacy_mold_password(installed):
     tree = ast.parse(installed.read_text())
     credentials = []
     for function in tree.body:
@@ -323,13 +378,18 @@ def keep_legacy_mold_access(installed, staged):
                 if isinstance(value, ast.Constant) and isinstance(value.value, str) and value.value:
                     credentials.append(value.value)
     if len(credentials) != 1:
-        fail('Cannot reuse the deployed Wall Mold DB connection')
+        fail('Cannot reuse the deployed Wall Mold DB credential. Configure an absolute passwordFile.')
+    return credentials[0]
+
+
+def keep_legacy_mold_access(installed, staged):
+    password = legacy_mold_password(installed)
     original = staged.read_text()
     block = re.compile(r'(?m)^    with open\("/' + re.escape(NETDIVE) + r'/netdive\.yml", encoding="utf-8"\) as config:\n'
                        r'        mold_db_config = yaml\.safe_load\(config\)\["mold"\]\["db"\]\n'
                        r'    with open\(mold_db_config\["passwordFile"\], encoding="utf-8"\) as credential:\n'
                        r'        mold_db_auth = credential\.read\(\)\.strip\(\)\n')
-    updated, count = block.subn(lambda _: f'    mold_db_auth = {credentials[0]!r}\n', original)
+    updated, count = block.subn(lambda _: f'    mold_db_auth = {password!r}\n', original)
     if count != 1:
         fail('Unexpected staged Mold DB connection')
     staged.write_text(updated)
@@ -467,7 +527,14 @@ def run_apply(root, backup, plan, profile, kept):
     shutil.copytree(properties, backup / 'properties', symlinks=True)
     current_yaml = Path(profile['scrape_file']).relative_to('/').as_posix()
     records = snapshot_files(root, backup, [*plan, current_yaml, GRAFANA + '/conf/defaults.ini',
-                                            NETDIVE + '/netdive.yml', PROMTAIL + '/promtail-local-config.yaml'])
+                                            NETDIVE_CONFIG, PROMTAIL + '/promtail-local-config.yaml'])
+    if NETDIVE_CONFIG in plan and (
+        records[NETDIVE_CONFIG] is None
+        or records[NETDIVE_CONFIG]['sha256'] != plan[NETDIVE_CONFIG][0].with_suffix('.sha256').read_text()
+    ):
+        fail('The deployed Netdive configuration changed during preparation. Retry the update.')
+    if MOLD_DB_SECRET in plan and records[MOLD_DB_SECRET] is not None:
+        fail('The Netdive Mold DB credential file appeared during preparation. Retry the update.')
     if RELEASE_MARKER in plan and records[RELEASE_MARKER] is not None:
         fail('A Wall release marker appeared during the update. Confirm the release and retry.')
     active = active_units()

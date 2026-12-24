@@ -55,7 +55,7 @@ Europa 공통 번들에서 별도로 검토한 Wall 서버 인증서와 키를 �
 
 템플릿에 `python/site_ports.py`가 있으면 승인 계획에 `python/config_wall.py`와 `python/site_ports.py`의 절대 경로와 SHA-256을 함께 지정합니다. 새 번들은 두 파일을 템플릿과 같은 바이트로 담으며, 적용 도구는 번들에 들어 있는 두 파일을 그대로 설치합니다. 원본 코드에 저장된 비밀번호나 수집 데이터 삭제 구문이 있으면 사전 점검이 중단됩니다. 구형 번들의 스테이징 패치와 기존 Mold 인증 참조 처리 방식은 유지합니다.
 
-새 번들의 `config_wall.py`가 Netdive의 `mold.db.passwordFile`을 사용할 경우, 대상 사이트의 설정에 존재하는 절대 경로의 비어 있지 않은 파일이어야 합니다. 이 조건은 서비스 정지 전에 검사합니다. Grafana `defaults.ini`에 보호해야 할 설정이 있는 경우 검토용 사본에서 해당 항목을 제거하고, 매니페스트에 원본과 배포 사본의 해시를 기록합니다.
+새 번들의 `config_wall.py`가 Netdive의 `mold.db.passwordFile`을 사용할 경우, 절대 경로의 비어 있지 않은 파일을 서비스 정지 전에 확인합니다. 구형 Diplo에서 파일 참조가 없으면 기존 사이트의 Netdive 또는 Wall에서 확인한 자격증명을 권한 `0600`으로 저장하고 참조를 추가합니다. 이 변경은 백업·복구에 포함하며 자격증명은 전송 패키지에 포함하지 않습니다. Grafana `defaults.ini`에 보호해야 할 설정이 있는 경우 검토용 사본에서 해당 항목을 제거하고, 매니페스트에 원본과 배포 사본의 해시를 기록합니다.
 
 `--reconfigure-plan`은 아래 구조의 템플릿별 승인 JSON입니다. 실행 파일은 기존 프로필의 설치 경로를 읽으며, `defaults.files`는 `inspect-defaults`가 보고한 절대 경로와 SHA-256을 검토해서 작성합니다. Grafana seed 해시는 템플릿의 두 제품 DB 실파일에서 별도로 확인합니다. 현재 루트에서 감지한 실행 파일 이외에 Prometheus/Loki/Grafana 및 해당 Exporter/Netdive 설정, Grafana sysconfig, 주요 구성 스크립트와 CCVM 제품 유닛은 필수입니다. 기존 구성에서 실제 참조하는 제품 Rule, 역할별 동반 스크립트, 플러그인과 wheel은 확인된 원본만 지정합니다.
 
