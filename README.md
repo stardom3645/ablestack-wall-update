@@ -84,7 +84,8 @@ cd /usr/share/ablestack/ablestack-wall &&
 | Node Exporter | `node-exporter/node_exporter` | 교체·추가 |
 | Process Exporter | `process-exporter/process-exporter` | 교체·추가 |
 | Blackbox Exporter | `blackbox-exporter/blackbox_exporter` | 교체·추가 |
-| Netdive Analyzer | `/usr/share/ablestack/ablestack-netdive/ablestack-netdive` | 교체·추가 |
+| Netdive · Analyzer 실행 파일 | `/usr/share/ablestack/ablestack-netdive/ablestack-netdive` | 교체·추가 |
+| Netdive · 구성 스크립트 | `python/config_netdive.py` | 교체·추가 |
 | Wall 구성 스크립트 | `python/config_wall.py`, `python/site_ports.py` 등 | 교체·추가 |
 
 ### 2. 사이트 설정과 재구성
@@ -93,9 +94,11 @@ cd /usr/share/ablestack/ablestack-wall &&
 | --- | --- | --- |
 | 패키지 적용 | `properties/pending.site-ports.json` | 사전 점검에서 읽은 사이트 포트와 프로토콜을 기록 |
 | 패키지 적용 | `properties/wall-release` | 릴리즈 자동 감지가 안 돼 `--release`로 지정한 경우 추가 |
+| 패키지 적용 | `/etc/systemd/system/netdive-analyzer.service`, `/usr/share/ablestack/ablestack-netdive/netdive.yml` | 번들에 수록하며 사이트의 기존 파일 보존 |
 | 패키지 적용 | 기존 서비스 설정·인증서, 운영 `grafana.db`, Prometheus·Loki 수집 데이터 | 보존 |
 | Cockpit 재구성 | Prometheus 수집 설정 | 기존 사이트 포트·프로토콜 반영 |
 | Cockpit 재구성 | 운영 `grafana/data/grafana.db` | 제품 DB로 초기화한 뒤 쿼리·데이터소스·링크에 사이트 설정 반영 |
+| Cockpit 재구성 | Netdive 서비스 | CCVM Analyzer와 Cube의 기존 Agent 서비스 재시작 |
 
 운영 DB에만 있던 사용자 대시보드와 경보는 재구성 시 새 DB로 이관되지 않습니다. [상세 적용·재구성 절차](docs/SITE-PORT-PREFLIGHT.md)
 
