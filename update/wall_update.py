@@ -581,7 +581,7 @@ def main(argv=None):
     commands.add_parser('capture', help='print the read-only port preflight')
     commands.add_parser('prepare', help='validate and save the port profile only')
     apply = commands.add_parser('apply', help='verify, back up and replace approved CCVM files')
-    apply.add_argument('bundle', type=Path)
+    apply.add_argument('bundle', nargs='?', type=Path, help='Wall bundle directory (default: current directory)')
     apply.add_argument('--release', choices=RELEASES, help='target Wall CCVM release (default: auto-detect)')
     apply.add_argument('--backup-dir', type=Path, help=f'existing site-local backup directory (default: {DEFAULT_BACKUP_DIR})')
     args = parser.parse_args(argv)
@@ -594,7 +594,7 @@ def main(argv=None):
     signal.signal(signal.SIGTERM, handle_interrupt)
     try:
         root = Path('/')
-        bundle = args.bundle.resolve(strict=True)
+        bundle = (args.bundle if args.bundle is not None else Path.cwd()).resolve(strict=True)
         parent = (args.backup_dir or DEFAULT_BACKUP_DIR).resolve(strict=args.backup_dir is not None)
         if any(parent == path or path in parent.parents for path in (
             Path('/') / WALL, Path('/') / NETDIVE, bundle,
@@ -656,7 +656,10 @@ def main(argv=None):
         print('대상 CCVM의 버전 정보를 찾을 수 없습니다. 실제 릴리즈를 확인한 뒤 --release를 지정해 다시 실행하세요.',
               file=sys.stderr)
         for name in RELEASES:
-            command = ['./update/update-wall.sh', 'apply', str(args.bundle), '--release', name]
+            command = ['./update/update-wall.sh', 'apply']
+            if args.bundle is not None:
+                command.append(str(args.bundle))
+            command.extend(['--release', name])
             if args.backup_dir is not None:
                 command.extend(['--backup-dir', str(args.backup_dir)])
             print(f'  {shlex.join(command)}', file=sys.stderr)

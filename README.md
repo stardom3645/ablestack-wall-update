@@ -28,7 +28,7 @@ cd /usr/share/ablestack/ablestack-wall &&
 ## 3. 대상 CCVM에 옮기고 적용하기
 
 1. **템플릿에서** 출력된 `scp` 명령의 `TARGET_CCVM`을 업데이트할 CCVM 주소로 바꿔 `.tar` 파일을 복사하세요.
-2. **대상 CCVM에서** root로 접속해 출력된 명령으로 파일을 풀고 `./update/update-wall.sh apply .`를 실행하세요. 폴더는 파일을 풀 때 생성됩니다. 적용 도구는 릴리즈와 기존 포트를 확인하고 `/var/backups/ablestack-wall`에 백업한 뒤 파일을 교체합니다.
+2. **대상 CCVM에서** root로 접속해 출력된 명령으로 파일을 풀고 생성된 폴더에서 `./update/update-wall.sh apply`를 실행하세요. 번들 경로를 생략하면 현재 폴더를 사용합니다. 적용 도구는 릴리즈와 기존 포트를 확인하고 `/var/backups/ablestack-wall`에 백업한 뒤 파일을 교체합니다.
    버전 정보를 찾을 수 없다는 메시지가 나오면 대상 릴리즈를 확인하고, 출력된 `--release diplo` 또는 `--release europa` 예시로 다시 실행하세요.
 3. **브라우저에서** 적용 성공 후 Cube Cockpit을 열고 모니터링 센터 구성을 실행하세요. [적용 및 Cockpit 재구성 절차](docs/SITE-PORT-PREFLIGHT.md)
 
