@@ -66,10 +66,10 @@ printf '구성: wall-payload.tar.gz, manifest.json, SHA256SUMS, 적용 도구\n'
 {
     printf '\n1. 템플릿에서 파일 복사 (TARGET_CCVM을 대상 주소로 변경)\n\n'
     printf '   scp -p %q root@TARGET_CCVM:/var/tmp/\n' "$archive"
-    printf '\n2. 대상 CCVM의 root 터미널에서 풀고 적용\n\n'
-    printf "   echo 'Wall 패키지를 풉니다.' &&\n"
-    printf '   tar --keep-old-files -xf %q -C /var/tmp &&\n' "/var/tmp/$archive_name"
+    printf '\n2. 대상 CCVM의 root 터미널에서 압축 풀기 (처음 한 번만)\n\n'
+    printf '   tar --keep-old-files -xf %q -C /var/tmp\n' "/var/tmp/$archive_name"
+    printf '\n3. 대상 CCVM에서 적용 (이미 압축을 풀었다면 여기부터)\n\n'
     printf '   cd %q &&\n' "/var/tmp/$bundle_name"
     printf '   ./update/update-wall.sh apply\n'
-    printf '\n3. 적용 성공 후 브라우저에서 Cube Cockpit을 열고 모니터링 센터 구성을 실행하세요.\n'
+    printf '\n4. 적용 성공 후 브라우저에서 Cube Cockpit을 열고 모니터링 센터 구성을 실행하세요.\n'
 } >&2

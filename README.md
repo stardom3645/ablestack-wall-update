@@ -23,17 +23,18 @@ cd /usr/share/ablestack/ablestack-wall &&
 
 이 명령은 GitHub에서 최신 도구를 받아 패키징과 검증까지 실행합니다. 기존 `grafana/data/` 제품 DB, `grafana/tls/` 인증서, `tools/wall-package/reconfigure-plan.json` 승인 목록을 사용합니다. [패키징 준비 사항](docs/PACKAGING.md#공통-번들-템플릿-표준-경로)
 
-완료하면 `/var/tmp/wall-update-날짜-해시.tar` 파일 하나와 복사·적용 명령이 표시됩니다. 파일에는 Wall 파일, 체크섬, 적용 도구가 함께 들어 있습니다.
+완료하면 `/var/tmp/wall-update-날짜-해시.tar` 파일 하나와 복사·압축 풀기·적용 명령이 표시됩니다. 파일에는 Wall 파일, 체크섬, 적용 도구가 함께 들어 있습니다.
 
 ## 3. 대상 CCVM에 옮기고 적용하기
 
 Wall 업데이트는 Cube Cockpit에서 모니터링 센터 구성을 마쳤고 Wall 서비스가 실행 중인 CCVM에 적용하세요. 미구성 CCVM은 먼저 모니터링 센터를 구성해야 합니다.
 
 1. **템플릿에서** 출력된 `scp` 명령의 `TARGET_CCVM`을 업데이트할 CCVM 주소로 바꿔 `.tar` 파일을 복사하세요.
-2. **대상 CCVM에서** root로 접속해 출력된 명령으로 파일을 풀고 생성된 폴더에서 `./update/update-wall.sh apply`를 실행하세요. 번들 경로를 생략하면 현재 폴더를 사용합니다. 적용 도구는 릴리즈와 기존 포트를 확인하고 `/var/backups/ablestack-wall`에 백업한 뒤 파일을 교체합니다.
+2. **대상 CCVM에서 압축 풀기**. root로 접속해 출력된 `tar` 명령을 처음 한 번만 실행하세요. 이미 압축을 풀었다면 3번부터 진행하세요.
+3. **대상 CCVM에서 적용**. 압축을 푼 폴더에서 `./update/update-wall.sh apply`를 실행하세요. 번들 경로를 생략하면 현재 폴더를 사용합니다. 적용 도구는 릴리즈와 기존 포트를 확인하고 `/var/backups/ablestack-wall`에 백업한 뒤 파일을 교체합니다.
    로컬 Image Renderer를 사용하는 HTTPS 사이트에서는 기존 서버 인증서를 유지하고, Renderer의 Chromium 계정에 필요한 인증서 신뢰를 등록합니다. 이때 대상 CCVM에 `nss-tools`의 `certutil`이 필요합니다.
    버전 정보를 찾을 수 없다는 메시지가 나오면 대상 릴리즈를 확인하고, 출력된 `--release diplo` 또는 `--release europa` 예시로 다시 실행하세요.
-3. **브라우저에서** 적용 성공 후 Cube Cockpit을 열고 모니터링 센터 구성을 실행하세요. [적용 및 Cockpit 재구성 절차](docs/SITE-PORT-PREFLIGHT.md)
+4. **브라우저에서** 적용 성공 후 Cube Cockpit을 열고 모니터링 센터 구성을 실행하세요. [적용 및 Cockpit 재구성 절차](docs/SITE-PORT-PREFLIGHT.md)
 
 ## 4. 번들 보관하기
 
