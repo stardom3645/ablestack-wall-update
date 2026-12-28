@@ -517,27 +517,17 @@ def systemctl(command, *units):
         subprocess.run(['systemctl', command, *units], check=True, timeout=120)
 
 
-def can_apply_files_only(root, manifest):
-    return (uses_template_wall_scripts(manifest)
-            and not target_at(root, PROFILE).exists()
-            and not active_units())
-
-
 def run_apply(root, backup, plan, profile, kept):
-    profile_target = target_at(root, PROFILE)
-    if profile is None and profile_target.exists():
-        fail('적용 준비 중 기존 사이트 포트 프로필이 발견됐습니다. 다시 실행하세요.')
-    if profile is not None:
-        staged = backup / 'verified.site-ports.json'
-        site_ports.write_pending_profile(profile, staged)
-        plan[PROFILE] = (staged, 0o600, 0, 0)
-    live_db = target_at(root, LIVE_DB)
+    staged = backup / 'verified.site-ports.json'
+    site_ports.write_pending_profile(profile, staged)
+    plan[PROFILE] = (staged, 0o600, 0, 0)
+    for profile_path in (PROFILE, GRAFANA + '/conf/defaults.ini', LIVE_DB):
+        target_at(root, profile_path)
     properties = source_at(root, WALL + '/properties')
     shutil.copytree(properties, backup / 'properties', symlinks=True)
-    backup_paths = [*plan, GRAFANA + '/conf/defaults.ini', NETDIVE_CONFIG, PROMTAIL + '/promtail-local-config.yaml']
-    if profile is not None:
-        backup_paths.append(Path(profile['scrape_file']).relative_to('/').as_posix())
-    records = snapshot_files(root, backup, backup_paths)
+    current_yaml = Path(profile['scrape_file']).relative_to('/').as_posix()
+    records = snapshot_files(root, backup, [*plan, current_yaml, GRAFANA + '/conf/defaults.ini',
+                                            NETDIVE_CONFIG, PROMTAIL + '/promtail-local-config.yaml'])
     if NETDIVE_CONFIG in plan and (
         records[NETDIVE_CONFIG] is None
         or records[NETDIVE_CONFIG]['sha256'] != plan[NETDIVE_CONFIG][0].with_suffix('.sha256').read_text()
@@ -548,34 +538,29 @@ def run_apply(root, backup, plan, profile, kept):
     if RELEASE_MARKER in plan and records[RELEASE_MARKER] is not None:
         fail('A Wall release marker appeared during the update. Confirm the release and retry.')
     active = active_units()
-    if profile is None and active:
-        fail('파일 적용 전에 Wall 서비스가 모두 비활성 상태여야 합니다.')
     inventory = {'files': records, 'install': sorted(plan), 'preserved_payloads': kept, 'active_units': active}
     (backup / 'files.json').write_text(json.dumps(inventory, indent=2, sort_keys=True) + '\n')
     touched = []
     try:
-        if profile is not None:
-            # Let the log shipper flush while its Loki receiver is still running.
-            if 'promtail.service' in active:
-                systemctl('stop', 'promtail.service')
-            systemctl('stop', *(unit for unit in active if unit != 'promtail.service'))
+        # Let the log shipper flush while its Loki receiver is still running.
+        if 'promtail.service' in active:
+            systemctl('stop', 'promtail.service')
+        systemctl('stop', *(unit for unit in active if unit != 'promtail.service'))
         if active_units():
             fail('A CCVM Wall service is still active before the file replacement')
-        if profile is not None or live_db.exists():
-            backup_grafana(root, backup)
+        backup_grafana(root, backup)
         check_install_space(root, plan, records)
         install_files(root, plan, records, touched)
-        if profile is not None:
-            script = target_at(root, CONFIG)
-            role_args = [value for role in ('ccvm', 'cube', 'scvm') if profile['hosts'][role]
-                         for value in ['--' + role, *profile['hosts'][role]]]
-            result = subprocess.check_output([sys.executable, '-B', str(script), 'checkSitePorts', *role_args],
-                                             text=True, timeout=30)
-            if result.strip() != 'ready':
-                fail('Installed config_wall.py did not validate the saved port profile')
+        script = target_at(root, CONFIG)
+        role_args = [value for role in ('ccvm', 'cube', 'scvm') if profile['hosts'][role]
+                     for value in ['--' + role, *profile['hosts'][role]]]
+        result = subprocess.check_output([sys.executable, '-B', str(script), 'checkSitePorts', *role_args],
+                                         text=True, timeout=30)
+        if result.strip() != 'ready':
+            fail('Installed config_wall.py did not validate the saved port profile')
     except BaseException:
         errors = restore_files(root, backup, records, touched)
-        if not errors and active:
+        if not errors:
             try:
                 systemctl('start', *active)
             except (OSError, subprocess.SubprocessError) as error:
@@ -654,20 +639,15 @@ def main(argv=None):
                     if result.returncode or result.stdout.strip() != release:
                         fail('The bundled site_ports.py cannot confirm the CCVM release. '
                              'Build a bundle with a current template helper.')
-                files_only = can_apply_files_only(root, manifest)
-                if files_only:
-                    print('      저장된 사이트 포트가 없고 Wall 서비스가 비활성 상태입니다. 파일만 적용합니다.', flush=True)
-                profile = None if files_only else site_ports.capture()
+                profile = site_ports.capture()
                 if 'target_releases' in manifest:
+                    profile['target_release'] = release
                     check_common_loki(stage)
-                if profile is not None:
-                    if 'target_releases' in manifest:
-                        profile['target_release'] = release
-                    retain_auth = manifest['components']['grafana-product-db'].get('retain_template_auth', False)
-                    if retain_auth:
-                        profile['retain_template_auth'] = True
-                    elif profile.get('grafana_disable_initial_admin_creation'):
-                        fail('Grafana initial admin creation is disabled by the site configuration')
+                retain_auth = manifest['components']['grafana-product-db'].get('retain_template_auth', False)
+                if retain_auth:
+                    profile['retain_template_auth'] = True
+                elif profile.get('grafana_disable_initial_admin_creation'):
+                    fail('Grafana initial admin creation is disabled by the site configuration')
                 step = '백업 및 파일 교체'
                 print('[3/3] 기존 구성을 백업하고 Wall 파일을 교체합니다.', flush=True)
                 backup = Path(tempfile.mkdtemp(prefix='wall-backup-', dir=parent))
@@ -691,10 +671,7 @@ def main(argv=None):
         if backup:
             print(f'백업 작업 경로: {backup}', file=sys.stderr)
         return 1
-    if files_only:
-        print('\n기존 Wall 파일을 백업하고 최초 구성에 사용할 파일을 적용했습니다.')
-    else:
-        print('\nWall 업데이트와 적용 후 검증을 완료했습니다.')
+    print('\nWall 업데이트와 적용 후 검증을 완료했습니다.')
     print(f'교체·추가한 파일: {count}개')
     print(f'백업 위치: {backup}')
     print('\n다음 단계는 브라우저에서 Cube Cockpit을 열고 모니터링 센터 구성을 실행하는 것입니다.')
