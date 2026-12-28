@@ -96,6 +96,19 @@ class ApplyTest(unittest.TestCase):
         ])
         self.assert_site_data_preserved()
 
+    def test_failed_file_validation_rolls_back_renderer_trust(self):
+        with patch.object(wall_update.renderer_trust, 'prepare') as prepare, patch.object(
+            wall_update, 'active_units', side_effect=[self.active, []],
+        ), patch.object(wall_update, 'systemctl'), patch.object(
+            wall_update.subprocess, 'check_output', return_value='invalid',
+        ):
+            trust = prepare.return_value
+            with self.assertRaisesRegex(ValueError, 'did not validate'):
+                wall_update.run_apply(self.root, self.backup, self.plan, self.profile, [])
+        self.assertEqual(trust.mock_calls, [call.install(self.backup), call.rollback()])
+        self.assertEqual((self.root / self.config).read_bytes(), b'old script')
+        self.assert_site_data_preserved()
+
     def test_service_state_inventory_is_limited_to_ccvm_wall_units(self):
         with patch.object(wall_update.subprocess, 'check_output', return_value='active\n') as status:
             units = wall_update.active_units()

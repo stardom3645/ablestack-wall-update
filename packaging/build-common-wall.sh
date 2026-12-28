@@ -49,7 +49,7 @@ update_dir="$(dirname -- "$package_dir")/update"
 mkdir -p -- "$bundle/packaging/lib" "$bundle/update"
 cp -- "$package_dir"/lib/{policy,product_defaults,product_seed,seed_content,source_io,source_safety,wall_bundle}.py \
     "$bundle/packaging/lib/"
-cp -- "$update_dir"/{update-wall.sh,wall_update.py,site_ports.py,config_wall-site-ports.patch} "$bundle/update/"
+cp -- "$update_dir"/{update-wall.sh,wall_update.py,site_ports.py,renderer_trust.py,config_wall-site-ports.patch} "$bundle/update/"
 "$bundle/update/update-wall.sh" apply --help >/dev/null
 
 step='전송 파일 생성'

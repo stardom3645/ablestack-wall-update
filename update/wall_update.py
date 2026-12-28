@@ -30,6 +30,8 @@ from source_io import BundleError, fail, file_digest, safe_relative, source_at
 from source_safety import check_monitoring_data_removal, remove_reviewed_monitoring_cleanup
 from wall_bundle import uses_template_wall_scripts, verify_bundle
 
+import renderer_trust
+
 
 CONFIG = WALL_CONFIG
 PORT_HELPER = SITE_PORTS_HELPER
@@ -518,6 +520,7 @@ def systemctl(command, *units):
 
 
 def run_apply(root, backup, plan, profile, kept):
+    trust = renderer_trust.prepare(root, profile)
     staged = backup / 'verified.site-ports.json'
     site_ports.write_pending_profile(profile, staged)
     plan[PROFILE] = (staged, 0o600, 0, 0)
@@ -551,6 +554,8 @@ def run_apply(root, backup, plan, profile, kept):
         backup_grafana(root, backup)
         check_install_space(root, plan, records)
         install_files(root, plan, records, touched)
+        if trust is not None:
+            trust.install(backup)
         script = target_at(root, CONFIG)
         role_args = [value for role in ('ccvm', 'cube', 'scvm') if profile['hosts'][role]
                      for value in ['--' + role, *profile['hosts'][role]]]
@@ -560,6 +565,11 @@ def run_apply(root, backup, plan, profile, kept):
             fail('Installed config_wall.py did not validate the saved port profile')
     except BaseException:
         errors = restore_files(root, backup, records, touched)
+        if trust is not None:
+            try:
+                trust.rollback()
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                errors.append(f'Image Renderer 신뢰 저장소 복구 실패: {error}')
         if not errors:
             try:
                 systemctl('start', *active)
