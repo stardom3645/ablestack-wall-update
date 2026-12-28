@@ -683,8 +683,8 @@ def main(argv=None):
         return 1
     print('\nWall 업데이트와 적용 후 검증을 완료했습니다.')
     print(f'교체·추가한 파일: {count}개')
-    print(f'백업 위치: {backup}')
     print('\n다음 단계는 브라우저에서 Cube Cockpit을 열고 모니터링 센터 구성을 실행하는 것입니다.')
+    print(f'백업 위치: {backup}')
     return 0
 
 
