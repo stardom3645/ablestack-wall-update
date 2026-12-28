@@ -44,6 +44,18 @@ class RendererTrustTest(unittest.TestCase):
             if args[0] == '-A':
                 self.fingerprints[nickname] = hashlib.sha256(payload).hexdigest()
 
+    def test_missing_certutil_leaves_trust_unchanged_and_allows_apply_to_continue(self):
+        plugin = self.directory / trust.PLUGIN_DIR / 'grafana-image-renderer/plugin.json'
+        plugin.parent.mkdir(parents=True)
+        plugin.touch()
+        profile = {'protocols': {'wall_grafana': 'https'}}
+        with patch.object(trust.shutil, 'which', return_value=None), patch.object(
+            trust.site_ports, 'ListenerCheck',
+        ) as listeners, patch('sys.stderr') as stderr:
+            self.assertIsNone(trust.prepare(self.directory, profile))
+        listeners.assert_not_called()
+        self.assertIn('Wall 업데이트는 계속합니다.', ''.join(call.args[0] for call in stderr.write.call_args_list))
+
     def test_peer_is_registered_once_and_removed_only_by_its_own_rollback(self):
         with patch.object(trust, 'trust_certificate', return_value=(self.pem, 'P')), patch.object(
             trust, 'fingerprint', side_effect=lambda pem: hashlib.sha256(pem).hexdigest(),

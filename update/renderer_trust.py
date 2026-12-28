@@ -9,6 +9,7 @@ import re
 import shutil
 import ssl
 import subprocess
+import sys
 from pathlib import Path
 
 import site_ports
@@ -154,6 +155,11 @@ def prepare(root, profile):
         return None
     if not (root / PLUGIN_DIR / 'grafana-image-renderer/plugin.json').is_file():
         return None
+    executable = shutil.which('certutil')
+    if not executable:
+        print('certutil이 없어 Image Renderer 인증서 자동 등록은 건너뜁니다. Wall 업데이트는 계속합니다.',
+              file=sys.stderr)
+        return None
     live = site_ports.ListenerCheck()
     unit = 'grafana-server.service'
     pid, argv, _ = live.service(unit)
@@ -166,9 +172,6 @@ def prepare(root, profile):
     cert = Path(profile.get('grafana_cert_file', ''))
     if not cert.is_absolute() or not cert.is_file():
         fail('Cannot locate the Wall TLS certificate used by the local Image Renderer')
-    executable = shutil.which('certutil')
-    if not executable:
-        fail('Install nss-tools on the CCVM to register local Image Renderer certificate trust')
     identity = (proc / 'status').read_text()
     account = pwd.getpwuid(int(re.search(r'^Uid:\s+\d+\s+(\d+)', identity, re.M).group(1)))
     home = Path(next((entry[5:].decode() for entry in environ if entry.startswith(b'HOME=')), account.pw_dir))
