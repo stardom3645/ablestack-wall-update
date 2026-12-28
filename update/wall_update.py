@@ -517,10 +517,16 @@ def systemctl(command, *units):
         subprocess.run(['systemctl', command, *units], check=True, timeout=120)
 
 
+def can_apply_files_only(root, manifest):
+    return (uses_template_wall_scripts(manifest)
+            and not target_at(root, PROFILE).exists()
+            and not active_units())
+
+
 def run_apply(root, backup, plan, profile, kept):
     profile_target = target_at(root, PROFILE)
     if profile is None and profile_target.exists():
-        fail('기존 사이트 포트 프로필이 있습니다. --unconfigured 없이 적용하세요.')
+        fail('적용 준비 중 기존 사이트 포트 프로필이 발견됐습니다. 다시 실행하세요.')
     if profile is not None:
         staged = backup / 'verified.site-ports.json'
         site_ports.write_pending_profile(profile, staged)
@@ -543,7 +549,7 @@ def run_apply(root, backup, plan, profile, kept):
         fail('A Wall release marker appeared during the update. Confirm the release and retry.')
     active = active_units()
     if profile is None and active:
-        fail('--unconfigured는 Wall 서비스가 모두 비활성 상태인 CCVM에만 사용하세요.')
+        fail('파일 적용 전에 Wall 서비스가 모두 비활성 상태여야 합니다.')
     inventory = {'files': records, 'install': sorted(plan), 'preserved_payloads': kept, 'active_units': active}
     (backup / 'files.json').write_text(json.dumps(inventory, indent=2, sort_keys=True) + '\n')
     touched = []
@@ -593,8 +599,6 @@ def main(argv=None):
     apply.add_argument('bundle', nargs='?', type=Path, help='Wall bundle directory (default: current directory)')
     apply.add_argument('--release', choices=RELEASES, help='target Wall CCVM release (default: auto-detect)')
     apply.add_argument('--backup-dir', type=Path, help=f'existing site-local backup directory (default: {DEFAULT_BACKUP_DIR})')
-    apply.add_argument('--unconfigured', action='store_true',
-                       help='back up and replace files on a CCVM before its first monitoring configuration')
     args = parser.parse_args(argv)
     if args.command in {'capture', 'prepare'}:
         return site_ports.main([args.command])
@@ -650,9 +654,10 @@ def main(argv=None):
                     if result.returncode or result.stdout.strip() != release:
                         fail('The bundled site_ports.py cannot confirm the CCVM release. '
                              'Build a bundle with a current template helper.')
-                if args.unconfigured and not uses_template_wall_scripts(manifest):
-                    fail('--unconfigured에는 템플릿 원본 Python을 포함한 최신 번들이 필요합니다.')
-                profile = None if args.unconfigured else site_ports.capture()
+                files_only = can_apply_files_only(root, manifest)
+                if files_only:
+                    print('      저장된 사이트 포트가 없고 Wall 서비스가 비활성 상태입니다. 파일만 적용합니다.', flush=True)
+                profile = None if files_only else site_ports.capture()
                 if 'target_releases' in manifest:
                     check_common_loki(stage)
                 if profile is not None:
@@ -675,8 +680,6 @@ def main(argv=None):
             if args.bundle is not None:
                 command.append(str(args.bundle))
             command.extend(['--release', name])
-            if args.unconfigured:
-                command.append('--unconfigured')
             if args.backup_dir is not None:
                 command.extend(['--backup-dir', str(args.backup_dir)])
             print(f'  {shlex.join(command)}', file=sys.stderr)
@@ -688,7 +691,7 @@ def main(argv=None):
         if backup:
             print(f'백업 작업 경로: {backup}', file=sys.stderr)
         return 1
-    if args.unconfigured:
+    if files_only:
         print('\n기존 Wall 파일을 백업하고 최초 구성에 사용할 파일을 적용했습니다.')
     else:
         print('\nWall 업데이트와 적용 후 검증을 완료했습니다.')

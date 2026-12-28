@@ -71,6 +71,5 @@ printf '구성: wall-payload.tar.gz, manifest.json, SHA256SUMS, 적용 도구\n'
     printf '   tar --keep-old-files -xf %q -C /var/tmp &&\n' "/var/tmp/$archive_name"
     printf '   cd %q &&\n' "/var/tmp/$bundle_name"
     printf '   ./update/update-wall.sh apply\n'
-    printf '\n   모니터링 최초 구성 전이면 apply 뒤에 --unconfigured를 붙이세요.\n'
     printf '\n3. 적용 성공 후 브라우저에서 Cube Cockpit을 열고 모니터링 센터 구성을 실행하세요.\n'
 } >&2

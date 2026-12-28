@@ -81,6 +81,18 @@ class ApplyTest(unittest.TestCase):
         self.assertEqual(inventory['active_units'], self.active)
         self.assert_site_data_preserved()
 
+    def test_files_only_is_selected_for_inactive_native_site_without_profile(self):
+        relative = wall_update.PORT_HELPER
+        native = {'files': [{'path': 'reconfigure/' + relative, 'source_path': '/' + relative}]}
+        with patch.object(wall_update, 'active_units', return_value=[]) as states:
+            self.assertFalse(wall_update.can_apply_files_only(self.root, native))
+            states.assert_not_called()
+            (self.root / wall_update.PROFILE).unlink()
+            self.assertFalse(wall_update.can_apply_files_only(self.root, {'files': []}))
+            self.assertTrue(wall_update.can_apply_files_only(self.root, native))
+            states.return_value = self.active
+            self.assertFalse(wall_update.can_apply_files_only(self.root, native))
+
     def test_unconfigured_apply_backs_up_without_running_services_or_config(self):
         (self.root / wall_update.PROFILE).unlink()
         (self.root / wall_update.LIVE_DB).unlink()
