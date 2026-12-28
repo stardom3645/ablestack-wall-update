@@ -651,7 +651,8 @@ def build(args):
         if previous != inventory:
             fail("Source files, metadata or profiles differ from the preflight inventory")
     now = datetime.now(timezone.utc)
-    release_id = f"{args.release}-wall-{now:%Y%m%dT%H%M%SZ}-{uuid.uuid4().hex[:8]}"
+    prefix = "wall-update" if "target_releases" in inventory else f"{args.release}-wall"
+    release_id = f"{prefix}-{now:%Y%m%dT%H%M%SZ}-{uuid.uuid4().hex[:8]}"
     manifest = {**inventory, "bundle_id": release_id, "created_at": now.isoformat()}
     estimated_size = sum(item["size"] + 4096 for item in manifest["files"])
     estimated_size += estimated_size // 20 + 2 * len(json_bytes(manifest)) + 1024 * 1024

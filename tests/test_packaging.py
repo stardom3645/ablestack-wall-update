@@ -300,6 +300,8 @@ class PackagingTest(unittest.TestCase):
         stage = self.temp / 'stage-common'
         manifest = wall_bundle.verify_bundle(bundle, stage=stage)
         self.assertEqual(manifest['target_releases'], ['diplo', 'europa'])
+        self.assertRegex(bundle.name, r'^wall-update-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$')
+        self.assertEqual(manifest['bundle_id'], bundle.name)
         helper = 'reconfigure/' + wall_bundle.SITE_PORTS_HELPER
         selected = next(item for item in manifest['files'] if item['path'] == helper)
         self.assertEqual(selected['source_path'], 'tool/update/site_ports.py')

@@ -23,7 +23,7 @@ cd /usr/share/ablestack/ablestack-wall &&
 
 이 명령은 GitHub에서 최신 도구를 받아 패키징과 검증까지 실행합니다. 기존 `grafana/data/` 제품 DB, `grafana/tls/` 인증서, `tools/wall-package/reconfigure-plan.json` 승인 목록을 사용합니다. [패키징 준비 사항](docs/PACKAGING.md#공통-번들-템플릿-표준-경로)
 
-완료하면 `/var/tmp/europa-wall-….tar` 파일 하나와 복사·적용 명령이 표시됩니다. 파일에는 Wall 파일, 체크섬, 적용 도구가 함께 들어 있습니다.
+완료하면 `/var/tmp/wall-update-날짜-해시.tar` 파일 하나와 복사·적용 명령이 표시됩니다. 파일에는 Wall 파일, 체크섬, 적용 도구가 함께 들어 있습니다.
 
 ## 3. 대상 CCVM에 옮기고 적용하기
 
