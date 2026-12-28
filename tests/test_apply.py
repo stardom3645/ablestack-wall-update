@@ -81,6 +81,35 @@ class ApplyTest(unittest.TestCase):
         self.assertEqual(inventory['active_units'], self.active)
         self.assert_site_data_preserved()
 
+    def test_unconfigured_apply_backs_up_without_running_services_or_config(self):
+        (self.root / wall_update.PROFILE).unlink()
+        (self.root / wall_update.LIVE_DB).unlink()
+        with patch.object(wall_update, 'active_units', return_value=[]), patch.object(
+            wall_update, 'systemctl',
+        ) as services, patch.object(wall_update.subprocess, 'check_output') as configure:
+            count = wall_update.run_apply(self.root, self.backup, self.plan, None, [])
+        self.assertEqual(count, 2)
+        self.assertEqual((self.backup / 'files' / self.config).read_bytes(), b'old script')
+        self.assertEqual((self.root / self.config).read_bytes(), b'new product file')
+        self.assertFalse((self.root / wall_update.PROFILE).exists())
+        self.assertFalse((self.root / wall_update.LIVE_DB).exists())
+        for name, original in self.preserved.items():
+            self.assertEqual((self.root / name).read_bytes(), original)
+        services.assert_not_called()
+        configure.assert_not_called()
+
+    def test_unconfigured_apply_rejects_a_prior_profile_or_running_services(self):
+        with self.assertRaisesRegex(ValueError, '기존 사이트 포트 프로필'):
+            wall_update.run_apply(self.root, self.backup, self.plan, None, [])
+        (self.root / wall_update.PROFILE).unlink()
+        with patch.object(wall_update, 'active_units', return_value=self.active), patch.object(
+            wall_update, 'systemctl',
+        ) as services:
+            with self.assertRaisesRegex(ValueError, '비활성 상태'):
+                wall_update.run_apply(self.root, self.backup, self.plan, None, [])
+        self.assertEqual((self.root / self.config).read_bytes(), b'old script')
+        services.assert_not_called()
+
     def test_failed_config_check_restores_replaced_and_added_files(self):
         with patch.object(wall_update, 'active_units', side_effect=[self.active, []]), patch.object(
             wall_update, 'systemctl',

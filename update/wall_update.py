@@ -518,16 +518,20 @@ def systemctl(command, *units):
 
 
 def run_apply(root, backup, plan, profile, kept):
-    staged = backup / 'verified.site-ports.json'
-    site_ports.write_pending_profile(profile, staged)
-    plan[PROFILE] = (staged, 0o600, 0, 0)
-    for profile_path in (PROFILE, GRAFANA + '/conf/defaults.ini', LIVE_DB):
-        target_at(root, profile_path)
+    profile_target = target_at(root, PROFILE)
+    if profile is None and profile_target.exists():
+        fail('기존 사이트 포트 프로필이 있습니다. --unconfigured 없이 적용하세요.')
+    if profile is not None:
+        staged = backup / 'verified.site-ports.json'
+        site_ports.write_pending_profile(profile, staged)
+        plan[PROFILE] = (staged, 0o600, 0, 0)
+    live_db = target_at(root, LIVE_DB)
     properties = source_at(root, WALL + '/properties')
     shutil.copytree(properties, backup / 'properties', symlinks=True)
-    current_yaml = Path(profile['scrape_file']).relative_to('/').as_posix()
-    records = snapshot_files(root, backup, [*plan, current_yaml, GRAFANA + '/conf/defaults.ini',
-                                            NETDIVE_CONFIG, PROMTAIL + '/promtail-local-config.yaml'])
+    backup_paths = [*plan, GRAFANA + '/conf/defaults.ini', NETDIVE_CONFIG, PROMTAIL + '/promtail-local-config.yaml']
+    if profile is not None:
+        backup_paths.append(Path(profile['scrape_file']).relative_to('/').as_posix())
+    records = snapshot_files(root, backup, backup_paths)
     if NETDIVE_CONFIG in plan and (
         records[NETDIVE_CONFIG] is None
         or records[NETDIVE_CONFIG]['sha256'] != plan[NETDIVE_CONFIG][0].with_suffix('.sha256').read_text()
@@ -538,29 +542,34 @@ def run_apply(root, backup, plan, profile, kept):
     if RELEASE_MARKER in plan and records[RELEASE_MARKER] is not None:
         fail('A Wall release marker appeared during the update. Confirm the release and retry.')
     active = active_units()
+    if profile is None and active:
+        fail('--unconfigured는 Wall 서비스가 모두 비활성 상태인 CCVM에만 사용하세요.')
     inventory = {'files': records, 'install': sorted(plan), 'preserved_payloads': kept, 'active_units': active}
     (backup / 'files.json').write_text(json.dumps(inventory, indent=2, sort_keys=True) + '\n')
     touched = []
     try:
-        # Let the log shipper flush while its Loki receiver is still running.
-        if 'promtail.service' in active:
-            systemctl('stop', 'promtail.service')
-        systemctl('stop', *(unit for unit in active if unit != 'promtail.service'))
+        if profile is not None:
+            # Let the log shipper flush while its Loki receiver is still running.
+            if 'promtail.service' in active:
+                systemctl('stop', 'promtail.service')
+            systemctl('stop', *(unit for unit in active if unit != 'promtail.service'))
         if active_units():
             fail('A CCVM Wall service is still active before the file replacement')
-        backup_grafana(root, backup)
+        if profile is not None or live_db.exists():
+            backup_grafana(root, backup)
         check_install_space(root, plan, records)
         install_files(root, plan, records, touched)
-        script = target_at(root, CONFIG)
-        role_args = [value for role in ('ccvm', 'cube', 'scvm') if profile['hosts'][role]
-                     for value in ['--' + role, *profile['hosts'][role]]]
-        result = subprocess.check_output([sys.executable, '-B', str(script), 'checkSitePorts', *role_args],
-                                         text=True, timeout=30)
-        if result.strip() != 'ready':
-            fail('Installed config_wall.py did not validate the saved port profile')
+        if profile is not None:
+            script = target_at(root, CONFIG)
+            role_args = [value for role in ('ccvm', 'cube', 'scvm') if profile['hosts'][role]
+                         for value in ['--' + role, *profile['hosts'][role]]]
+            result = subprocess.check_output([sys.executable, '-B', str(script), 'checkSitePorts', *role_args],
+                                             text=True, timeout=30)
+            if result.strip() != 'ready':
+                fail('Installed config_wall.py did not validate the saved port profile')
     except BaseException:
         errors = restore_files(root, backup, records, touched)
-        if not errors:
+        if not errors and active:
             try:
                 systemctl('start', *active)
             except (OSError, subprocess.SubprocessError) as error:
@@ -584,6 +593,8 @@ def main(argv=None):
     apply.add_argument('bundle', nargs='?', type=Path, help='Wall bundle directory (default: current directory)')
     apply.add_argument('--release', choices=RELEASES, help='target Wall CCVM release (default: auto-detect)')
     apply.add_argument('--backup-dir', type=Path, help=f'existing site-local backup directory (default: {DEFAULT_BACKUP_DIR})')
+    apply.add_argument('--unconfigured', action='store_true',
+                       help='back up and replace files on a CCVM before its first monitoring configuration')
     args = parser.parse_args(argv)
     if args.command in {'capture', 'prepare'}:
         return site_ports.main([args.command])
@@ -639,15 +650,19 @@ def main(argv=None):
                     if result.returncode or result.stdout.strip() != release:
                         fail('The bundled site_ports.py cannot confirm the CCVM release. '
                              'Build a bundle with a current template helper.')
-                profile = site_ports.capture()
+                if args.unconfigured and not uses_template_wall_scripts(manifest):
+                    fail('--unconfigured에는 템플릿 원본 Python을 포함한 최신 번들이 필요합니다.')
+                profile = None if args.unconfigured else site_ports.capture()
                 if 'target_releases' in manifest:
-                    profile['target_release'] = release
                     check_common_loki(stage)
-                retain_auth = manifest['components']['grafana-product-db'].get('retain_template_auth', False)
-                if retain_auth:
-                    profile['retain_template_auth'] = True
-                elif profile.get('grafana_disable_initial_admin_creation'):
-                    fail('Grafana initial admin creation is disabled by the site configuration')
+                if profile is not None:
+                    if 'target_releases' in manifest:
+                        profile['target_release'] = release
+                    retain_auth = manifest['components']['grafana-product-db'].get('retain_template_auth', False)
+                    if retain_auth:
+                        profile['retain_template_auth'] = True
+                    elif profile.get('grafana_disable_initial_admin_creation'):
+                        fail('Grafana initial admin creation is disabled by the site configuration')
                 step = '백업 및 파일 교체'
                 print('[3/3] 기존 구성을 백업하고 Wall 파일을 교체합니다.', flush=True)
                 backup = Path(tempfile.mkdtemp(prefix='wall-backup-', dir=parent))
@@ -660,6 +675,8 @@ def main(argv=None):
             if args.bundle is not None:
                 command.append(str(args.bundle))
             command.extend(['--release', name])
+            if args.unconfigured:
+                command.append('--unconfigured')
             if args.backup_dir is not None:
                 command.extend(['--backup-dir', str(args.backup_dir)])
             print(f'  {shlex.join(command)}', file=sys.stderr)
@@ -671,7 +688,10 @@ def main(argv=None):
         if backup:
             print(f'백업 작업 경로: {backup}', file=sys.stderr)
         return 1
-    print('\nWall 업데이트와 적용 후 검증을 완료했습니다.')
+    if args.unconfigured:
+        print('\n기존 Wall 파일을 백업하고 최초 구성에 사용할 파일을 적용했습니다.')
+    else:
+        print('\nWall 업데이트와 적용 후 검증을 완료했습니다.')
     print(f'교체·추가한 파일: {count}개')
     print(f'백업 위치: {backup}')
     print('\n다음 단계는 브라우저에서 Cube Cockpit을 열고 모니터링 센터 구성을 실행하는 것입니다.')
