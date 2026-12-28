@@ -496,16 +496,19 @@ def manifest_files(manifest):
                 fail(f"Invalid product defaults provenance: {path}")
             if policy == 'install-missing-wall-tls' and source_path.endswith('/wall.key') and int(item['mode'], 8) & 0o077:
                 fail('Wall serving key must be private to its owner')
+            transformation = item.get("transformation")
+            site_port_transform = source_path == WALL_CONFIG and transformation == "site-mold-db-port"
             approved_transform = {
                 WALL_CONFIG: "reference-site-mold-db-password-file",
                 GRAFANA + "/conf/defaults.ini": "ini-with-protected-keys-omitted",
             }.get(source_path)
             if raw and native_config and source_path in {WALL_CONFIG, SITE_PORTS_HELPER} and (
-                "transformation" in item or item["source_sha256"] != item["sha256"]
+                ("transformation" in item or item["source_sha256"] != item["sha256"])
+                and not site_port_transform
             ):
                 fail(f"Native Wall Python file differs from its approved template source: {path}")
-            if raw and item["source_sha256"] != item["sha256"] and (
-                approved_transform is None or item.get("transformation") != approved_transform
+            if raw and item["source_sha256"] != item["sha256"] and not (
+                site_port_transform or (approved_transform is not None and transformation == approved_transform)
             ):
                 fail(f"Reconfiguration file differs from its approved template source: {path}")
         if component == "grafana-product-db":

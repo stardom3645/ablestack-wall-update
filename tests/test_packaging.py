@@ -354,6 +354,35 @@ class PackagingTest(unittest.TestCase):
             self.assertNotIn('transformation', selected)
             self.assertEqual((stage / 'reconfigure' / path).read_bytes(), content)
 
+    def test_native_bundle_accepts_reviewed_mold_site_port_projection(self):
+        plan = self.reconfiguration_plan()
+        approval = json.loads(plan.read_text())
+        config = wall_bundle.WALL_CONFIG
+        helper = wall_bundle.SITE_PORTS_HELPER
+        original = b"""import pymysql
+mold_db_port = ':13306'
+def configMoldUserDashboard():
+    return pymysql.connect(host='localhost', port=13306, db='cloud')
+"""
+        for relative, content in ((config, original), (helper, b'# template helper\n')):
+            self.write(relative, content)
+            approval['defaults']['files']['/' + relative] = hashlib.sha256(content).hexdigest()
+        approval['retain_template_auth'] = True
+        plan.write_text(json.dumps(approval))
+        bundle = self.build('--release', 'europa', '--profile', 'wall-reconfigure',
+                            '--reconfigure-plan', plan,
+                            '--common-seed-dir', (self.root / GRAFANA / 'data').resolve())
+        stage = self.temp / 'stage-native-site-port'
+        manifest = wall_bundle.verify_bundle(bundle, stage=stage)
+        self.assertTrue(wall_bundle.uses_template_wall_scripts(manifest))
+        path = 'reconfigure/' + config
+        item = next(file for file in manifest['files'] if file['path'] == path)
+        self.assertEqual(item['source_sha256'], hashlib.sha256(original).hexdigest())
+        self.assertEqual(item['transformation'], 'site-mold-db-port')
+        self.assertEqual((stage / path).read_bytes(),
+                         original.replace(b'port=13306', b"port=int(mold_db_port.lstrip(':'))"))
+        self.assertEqual((self.root / config).read_bytes(), original)
+
     def test_prepare_system_vm_seeds_repairs_only_org_queries_and_is_repeatable(self):
         self.reconfiguration_plan()
         org, gfs = (self.root / wall_bundle.SEED_FILES[name] for name in ('org', 'gfs'))

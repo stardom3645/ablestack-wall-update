@@ -584,7 +584,7 @@ def collect_defaults(root, plan, *, reconfigure=False, serving_dir=None, require
             updated = use_site_mold_db_port(text)
             if updated != text:
                 text = updated
-                attributes["transformation"] = "site-mold-db-port"
+                attributes.setdefault("transformation", "site-mold-db-port")
         if path == PROMETHEUS_CONFIG and not reconfigure:
             data = clean_prometheus(config, jobs, path).encode("utf-8")
             attributes["transformation"] = "approved-jobs-without-site-targets"
